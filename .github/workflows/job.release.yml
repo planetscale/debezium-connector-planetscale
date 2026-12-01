@@ -153,9 +153,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Release tags look like v3.2.7.Final-r3, which is not semver, so the former
+          # type=semver rules produced no tags and every release only overwrote `latest`.
+          # Tag each image with the release version (leading `v` dropped, e.g. 3.2.7.Final-r3)
+          # and its x.y stream (e.g. 3.2), and keep `latest`.
           tags: |
-            type=semver,pattern={{version}},value=${{ inputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
+            type=match,pattern=^v?(.+)$,group=1,value=${{ inputs.tag }}
+            type=match,pattern=^v?(\d+\.\d+)\.,group=1,value=${{ inputs.tag }}
             type=raw,value=latest
 
       - name: "Container: Build and Push"
