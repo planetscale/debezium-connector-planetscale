@@ -59,6 +59,8 @@ jobs:
       - name: "Setup: Gradle"
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v4
         with:
+          # MIT-licensed provider; the default ("enhanced") loads the proprietary gradle-actions-caching.
+          cache-provider: basic
           cache-read-only: true
 
       - name: "Build: Gradle"
