@@ -152,7 +152,7 @@ jobs:
       - name: "Build: Gradle"
         run: ./gradlew --scan build test check connectDist
       - name: "Report: Tests (GHA)"
-        uses: mikepenz/action-junit-report@d8d34855fefcfd2a15b5005b4cca125da5b41c8c # v5.6.2+ (same upstream commit the elide-tools fork pinned)
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         if: success() || failure() # always run even if the previous step fails
         with:
           report_paths: '**/build/test-results/test/TEST-*.xml'
