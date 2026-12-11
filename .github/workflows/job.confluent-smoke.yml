@@ -117,8 +117,16 @@ jobs:
 
       - name: "Setup: Confluent CLI"
         if: steps.gate.outputs.run == 'true'
+        env:
+          CONFLUENT_CLI_VERSION: 4.84.0
+          CONFLUENT_CLI_SHA256: 9ad92873ef1684a4b0961929e9d98780023eb233db35ed7afa2a3ddbc72620aa
         run: |
-          curl -sL --http1.1 https://cnfl.io/cli | sh -s -- -b "$HOME/.local/bin"
+          archive="$RUNNER_TEMP/confluent.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://s3-us-west-2.amazonaws.com/confluent.cloud/confluent-cli/archives/$CONFLUENT_CLI_VERSION/confluent_${CONFLUENT_CLI_VERSION}_linux_amd64_disableupdates.tar.gz"
+          echo "$CONFLUENT_CLI_SHA256  $archive" | sha256sum --check --quiet
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          install -D -m 0755 "$RUNNER_TEMP/confluent/confluent" "$HOME/.local/bin/confluent"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: "Setup: Confluent login"
