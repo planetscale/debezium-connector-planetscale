@@ -200,13 +200,13 @@ jobs:
       - name: "Attest: JAR Provenance"
         if: inputs.provenance
         continue-on-error: true # requires public repo
-        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v2
         with:
           subject-path: ./debezium-planetscale/build/libs/planetscale-debezium-adapter-*.jar
       - name: "Attest: Connect ZIP Provenance"
         if: inputs.provenance
         continue-on-error: true # requires public repo
-        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v2
         with:
           subject-path: ./debezium-planetscale/build/connect/dist/*.zip
       - name: "Attest: SBOM"
