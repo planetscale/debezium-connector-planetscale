@@ -200,9 +200,15 @@ val debeziumClasses by tasks.registering(Copy::class) {
   exclude("**/VitessReplicationConnection*") // fix: private `newChannel` override
   exclude("**/VitessValueConverter*") // fix: custom type support (geo)
   exclude("**/VitessDatabaseSchema*") // fix: custom type support (geo)
-  // NB: VitessConnectorConfig is NOT overridden on this line: upstream >= 3.7.0 contains vitess.cells /
-  // vitess.cell.preference (PR #300) and the config validation fixes (PR #295); the TLS/auth settings
-  // are read from the raw configuration by the Kotlin layer.
+  // feat: snapshot.mode=initial_only (copy the tables, then stop consuming the VStream). The classes
+  // below are upstream's classes with only that change; drop them once upstream contains it.
+  exclude("**/VitessConnectorConfig*")
+  exclude("**/VitessChangeRecordEmitter*")
+  exclude("**/VitessOffsetContext*")
+  exclude("**/VitessStreamingChangeEventSource*")
+  // NB: apart from snapshot.mode=initial_only, VitessConnectorConfig is upstream's: upstream >= 3.7.0
+  // contains vitess.cells / vitess.cell.preference (PR #300) and the config validation fixes (PR #295);
+  // the TLS/auth settings are read from the raw configuration by the Kotlin layer.
   // NB: VitessType, ReplicationMessageColumnValueResolver and VitessMetadata are NOT overridden on
   // this line: upstream >= 3.6.1 contains the BIT fix (debezium/dbz#2191) and >= 3.6.0 the
   // identifier quoting (PR #286), so upstream's classes are used directly.
