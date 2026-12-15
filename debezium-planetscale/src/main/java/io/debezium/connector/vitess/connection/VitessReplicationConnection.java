@@ -26,6 +26,7 @@ import io.debezium.connector.vitess.VitessConnectorConfig;
 import io.debezium.connector.vitess.VitessDatabaseSchema;
 import io.debezium.connector.vitess.VitessMetadata;
 import io.debezium.connector.vitess.pipeline.txmetadata.ShardEpochMap;
+import io.debezium.relational.TableId;
 import io.debezium.util.Strings;
 
 import io.grpc.stub.MetadataUtils;
@@ -309,18 +310,12 @@ public class VitessReplicationConnection implements ReplicationConnection {
     }
     Vtgate.VStreamFlags vStreamFlags = vStreamFlagsBuilder.build();
 
-    // Add filtering for whitelist tables
+    // Add filtering for whitelist tables and snapshot select statement overrides
     Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
-    if (!Strings.isNullOrEmpty(config.tableIncludeList())) {
+    Map<String, String> selectOverrides = getSnapshotSelectOverrides();
+    if (!Strings.isNullOrEmpty(config.tableIncludeList()) || !selectOverrides.isEmpty()) {
       final List<String> allTables = new VitessMetadata(config).getTables();
-      List<String> includedTables = VitessConnector.getIncludedTables(config, allTables);
-      for (String table : includedTables) {
-        String sql = "select * from " + quoteIdentifier(table);
-        // See rule in: https://github.com/vitessio/vitess/blob/release-14.0/go/vt/vttablet/tabletserver/vstreamer/planbuilder.go#L316
-        Binlogdata.Rule rule = Binlogdata.Rule.newBuilder().setMatch(table).setFilter(sql).build();
-        LOGGER.info("Add vstream table filtering: {}", rule.getMatch());
-        filterBuilder.addRules(rule);
-      }
+      filterBuilder = buildFilter(allTables, selectOverrides);
     }
     // Providing a vgtid MySQL56/19eb2657-abc2-11ea-8ffc-0242ac11000a:1-61 here will make VStream to
     // start receiving row-changes from MySQL56/19eb2657-abc2-11ea-8ffc-0242ac11000a:1-62
@@ -337,6 +332,60 @@ public class VitessReplicationConnection implements ReplicationConnection {
             request,
             responseObserver);
     LOGGER.info("Started VStream {}", request);
+  }
+
+  /**
+   * Build the VStream filter. A filter with rules restricts the VStream to the tables that match a
+   * rule, so as soon as a single rule is needed there is one rule for every table that has to be
+   * streamed: the tables of the table include list if there is one, all the tables otherwise.
+   *
+   * @param allTables all the tables of the keyspace
+   * @param selectOverrides the select statement to use instead of {@code select * from <table>}, by table name
+   */
+  Binlogdata.Filter.Builder buildFilter(List<String> allTables, Map<String, String> selectOverrides) {
+    Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
+    List<String> tables = Strings.isNullOrEmpty(config.tableIncludeList())
+            ? allTables
+            : VitessConnector.getIncludedTables(config, allTables);
+    for (String table : tables) {
+      String sql = selectOverrides.get(table);
+      if (sql == null) {
+        sql = "select * from " + quoteIdentifier(table);
+      }
+      else {
+        LOGGER.info("Using the snapshot select statement override for table {}: {}", table, sql);
+      }
+      // See rule in: https://github.com/vitessio/vitess/blob/release-14.0/go/vt/vttablet/tabletserver/vstreamer/planbuilder.go#L316
+      Binlogdata.Rule rule = Binlogdata.Rule.newBuilder().setMatch(table).setFilter(sql).build();
+      LOGGER.info("Add vstream table filtering: {}", rule.getMatch());
+      filterBuilder.addRules(rule);
+    }
+    for (String table : selectOverrides.keySet()) {
+      if (!tables.contains(table)) {
+        LOGGER.warn("Ignoring the snapshot select statement override for table {} because the table is not captured", table);
+      }
+    }
+    return filterBuilder;
+  }
+
+  /**
+   * Get the statements of {@code snapshot.select.statement.overrides} by table name. The statement
+   * is sent as the VStream filter of the table, so it applies to the rows that are copied as well
+   * as to the changes that are streamed, and it has to be a statement that VStream filters support.
+   */
+  Map<String, String> getSnapshotSelectOverrides() {
+    Map<String, String> selectOverrides = new LinkedHashMap<>();
+    config.getSnapshotSelectOverridesByTable().forEach((dataCollectionId, statement) -> {
+      TableId tableId = (TableId) dataCollectionId;
+      String keyspace = tableId.schema() != null ? tableId.schema() : tableId.catalog();
+      if (keyspace != null && !keyspace.equals(config.getKeyspace())) {
+        LOGGER.warn("Ignoring the snapshot select statement override for table {} because it is not in keyspace {}",
+                tableId, config.getKeyspace());
+        return;
+      }
+      selectOverrides.put(tableId.table(), statement);
+    });
+    return selectOverrides;
   }
 
   private int getHeartbeatSeconds() {
