@@ -91,6 +91,7 @@ jobs:
       - name: "Deploy: Maven"
         run: |
           wget https://github.com/rclone/rclone/releases/download/v1.69.3/rclone-v1.69.3-linux-amd64.zip
+          echo "14c841f24de6dfb5b914900b345b02e6a00278ad20e7502041d856a4f1d4e221  rclone-v1.69.3-linux-amd64.zip" | sha256sum -c -
           mkdir /tmp/rclone
           unzip rclone-v1.69.3-linux-amd64.zip -d /tmp/rclone
           cd "${{ steps.download.outputs.download-path }}"
