@@ -126,9 +126,16 @@ public class VitessReplicationConnection implements ReplicationConnection {
       private int numOfRowEvents;
       private int numResponses;
       private boolean isInVStreamCopy = vgtid.willTriggerVStreamCopy();
+      // With snapshot.mode=initial_only the VStream is no longer consumed once the copy has completed
+      private final boolean stopOnCopyCompleted = !config.getSnapshotMode().shouldStream();
+      private boolean copyCompletedOnAllShards;
 
       @Override
       public void onNext(Vtgate.VStreamResponse response) {
+        if (stopOnCopyCompleted && copyCompletedOnAllShards) {
+          // The caller is closing the VStream, ignore what is still received until then
+          return;
+        }
         LOGGER.debug("Received {} VEvents in the VStreamResponse:",
                 response.getEventsCount());
         boolean sendNow = false;
@@ -209,6 +216,14 @@ public class VitessReplicationConnection implements ReplicationConnection {
               // Mark sendNow true since begin/commit events may not have been received for just heartbeat events
               sendNow = true;
               break;
+            case COPY_COMPLETED:
+              // vtgate sends one COPY_COMPLETED event per shard, followed by a final one without
+              // keyspace and shard once the copy has completed on all shards.
+              if (event.getKeyspace().isEmpty() && event.getShard().isEmpty()) {
+                LOGGER.info("Received COPY_COMPLETED event for all keyspaces and shards");
+                copyCompletedOnAllShards = true;
+              }
+              break;
           }
           bufferedEvents.add(event);
         }
@@ -219,6 +234,7 @@ public class VitessReplicationConnection implements ReplicationConnection {
         // OR if sendNow flag is true (meaning we should process buffered events immediately).
         if ((!beginEventSeen || !commitEventSeen) && !sendNow) {
           LOGGER.debug("Received partial transaction: number of responses so far is {}", numResponses);
+          stopIfCopyCompleted();
           return;
         }
         if (numResponses > 1) {
@@ -229,6 +245,7 @@ public class VitessReplicationConnection implements ReplicationConnection {
           LOGGER.warn("Skipping because no vgtid is found in buffered event types: {}",
                   bufferedEvents.stream().map(VEvent::getType).map(Objects::toString).collect(Collectors.joining(", ")));
           reset();
+          stopIfCopyCompleted();
           return;
         }
 
@@ -253,6 +270,20 @@ public class VitessReplicationConnection implements ReplicationConnection {
           Thread.currentThread().interrupt();
         }
         finally {
+          reset();
+        }
+        stopIfCopyCompleted();
+      }
+
+      /**
+       * Report that the copy has completed on all shards, after the transactions received so far have
+       * been handed to the decoder. Only used with {@code snapshot.mode=initial_only}.
+       */
+      private void stopIfCopyCompleted() {
+        if (stopOnCopyCompleted && copyCompletedOnAllShards) {
+          LOGGER.info("Stop consuming the VStream because the copy has completed and snapshot.mode is initial_only");
+          // Only propagate the first error
+          error.compareAndSet(null, new VStreamCopyCompletedEventException());
           reset();
         }
       }

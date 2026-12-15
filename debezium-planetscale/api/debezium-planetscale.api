@@ -19,6 +19,127 @@ public class io/debezium/connector/mysql/Module {
 	public static fun version ()Ljava/lang/String;
 }
 
+public class io/debezium/connector/vitess/VitessConnectorConfig : io/debezium/relational/RelationalDatabaseConnectorConfig {
+	public static field ALL_FIELDS Lio/debezium/config/Field$Set;
+	public static final field BIGINT_UNSIGNED_HANDLING_MODE Lio/debezium/config/Field;
+	public static final field CELLS Lio/debezium/config/Field;
+	public static final field CELL_PREFERENCE Lio/debezium/config/Field;
+	protected static final field CONFIG_DEFINITION Lio/debezium/config/ConfigDefinition;
+	public static final field CONNECTOR_GENERATION Lio/debezium/config/Field;
+	public static final field CSV_DELIMITER Ljava/lang/String;
+	public static final field DEFAULT_CONNECTOR_GENERATION J
+	public static final field EXCLUDE_EMPTY_SHARDS Lio/debezium/config/Field;
+	public static final field EXCLUDE_KEYSPACE_FROM_TABLE_NAME Lio/debezium/config/Field;
+	public static final field GRPC_DEFAULT_LOAD_BALANCING_POLICY Lio/debezium/config/Field;
+	public static final field GRPC_HEADERS Lio/debezium/config/Field;
+	public static final field GRPC_MAX_INBOUND_MESSAGE_SIZE Lio/debezium/config/Field;
+	public static final field GTID Lio/debezium/config/Field;
+	public static final field INCLUDE_SCHEMA_CHANGES Lio/debezium/config/Field;
+	public static final field INCLUDE_UNKNOWN_DATATYPES Lio/debezium/config/Field;
+	public static final field INHERIT_EPOCH Lio/debezium/config/Field;
+	public static final field KEEPALIVE_INTERVAL_MS Lio/debezium/config/Field;
+	public static final field KEYSPACE Lio/debezium/config/Field;
+	public static final field OFFSET_STORAGE_PER_TASK Lio/debezium/config/Field;
+	public static final field OFFSET_STORAGE_TASK_KEY_GEN Lio/debezium/config/Field;
+	public static final field OVERRIDE_DATETIME_TO_NULLABLE Lio/debezium/config/Field;
+	public static final field PREV_NUM_TASKS Lio/debezium/config/Field;
+	public static final field SHARD Lio/debezium/config/Field;
+	public static final field SHARD_EPOCH_MAP Lio/debezium/config/Field;
+	public static final field SNAPSHOT_MODE Lio/debezium/config/Field;
+	public static final field SOURCE_INFO_STRUCT_MAKER Lio/debezium/config/Field;
+	public static final field STOP_ON_RESHARD_FLAG Lio/debezium/config/Field;
+	public static final field STREAM_KEYSPACE_HEARTBEATS Lio/debezium/config/Field;
+	public static final field TABLET_TYPE Lio/debezium/config/Field;
+	protected static final field TASKS_MAX_CONFIG Ljava/lang/String;
+	public static final field TIME_PRECISION_MODE Lio/debezium/config/Field;
+	public static final field VGTID Lio/debezium/config/Field;
+	protected static final field VITESS_TASK_KEY_CONFIG Ljava/lang/String;
+	protected static final field VITESS_TASK_SHARDS_CONFIG Ljava/lang/String;
+	public static final field VITESS_TASK_SHARD_EPOCH_MAP_CONFIG Ljava/lang/String;
+	public static final field VITESS_TASK_VGTID_CONFIG Ljava/lang/String;
+	protected static final field VITESS_TOTAL_TASKS_CONFIG Ljava/lang/String;
+	public static final field VTGATE_HOST Lio/debezium/config/Field;
+	public static final field VTGATE_PASSWORD Lio/debezium/config/Field;
+	public static final field VTGATE_PORT Lio/debezium/config/Field;
+	public static final field VTGATE_USER Lio/debezium/config/Field;
+	public fun <init> (Lio/debezium/config/Configuration;)V
+	public static fun configDef ()Lorg/apache/kafka/common/config/ConfigDef;
+	public fun excludeEmptyShards ()Z
+	public fun getBigIntUnsgnedHandlingMode ()Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public fun getCellPreference ()Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+	public fun getCells ()Ljava/lang/String;
+	public fun getConnectorGeneration ()J
+	public fun getConnectorName ()Ljava/lang/String;
+	public fun getContextName ()Ljava/lang/String;
+	public fun getExcludeKeyspaceFromTableName ()Z
+	public fun getGrpcDefaultLoadBalancingPolicy ()Ljava/lang/String;
+	public fun getGrpcHeaders ()Ljava/util/Map;
+	public fun getGrpcMaxInboundMessageSize ()I
+	public fun getInheritEpoch ()Z
+	public fun getKeepaliveInterval ()Ljava/time/Duration;
+	public fun getKeyspace ()Ljava/lang/String;
+	public fun getOffsetStorageTaskKeyGen ()I
+	public fun getPrevNumTasks ()I
+	public fun getShard ()Ljava/util/List;
+	public fun getShardEpochMap ()Ljava/lang/String;
+	public fun getSnapshotLockingMode ()Ljava/util/Optional;
+	public synthetic fun getSnapshotMode ()Lio/debezium/config/EnumeratedValue;
+	public fun getSnapshotMode ()Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	protected fun getSourceInfoStructMaker (Lio/debezium/config/CommonConnectorConfig$Version;)Lio/debezium/connector/SourceInfoStructMaker;
+	public fun getStopOnReshard ()Z
+	public fun getStreamKeyspaceHeartbeats ()Z
+	public fun getTabletType ()Ljava/lang/String;
+	public fun getTemporalPrecisionMode ()Lio/debezium/jdbc/TemporalPrecisionMode;
+	public fun getVgtid ()Ljava/lang/String;
+	public fun getVitessTaskKey ()Ljava/lang/String;
+	public fun getVitessTaskKeyShards ()Ljava/util/List;
+	public fun getVitessTaskShardEpochMap ()Lio/debezium/connector/vitess/pipeline/txmetadata/ShardEpochMap;
+	public fun getVitessTaskVgtid ()Lio/debezium/connector/vitess/Vgtid;
+	public fun getVitessTotalTasksConfig ()I
+	public fun getVtgateHost ()Ljava/lang/String;
+	public fun getVtgatePassword ()Ljava/lang/String;
+	public fun getVtgatePort ()I
+	public fun getVtgateUsername ()Ljava/lang/String;
+	public fun includeUnknownDatatypes ()Z
+	public fun isSchemaChangesHistoryEnabled ()Z
+	public fun offsetStoragePerTask ()Z
+	public fun overrideDatetimeToNullable ()Z
+}
+
+public final class io/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode : java/lang/Enum, io/debezium/config/EnumeratedValue {
+	public static final field LONG Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public static final field PRECISE Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public static final field STRING Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public fun getValue ()Ljava/lang/String;
+	public static fun parse (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public static fun parse (Ljava/lang/String;Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public static fun valueOf (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+	public static fun values ()[Lio/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsignedHandlingMode;
+}
+
+public final class io/debezium/connector/vitess/VitessConnectorConfig$CellPreference : java/lang/Enum, io/debezium/config/EnumeratedValue {
+	public static final field ONLY_SPECIFIED Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+	public static final field PREFER_LOCAL_WITH_ALIAS Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+	public fun getValue ()Ljava/lang/String;
+	public static fun parse (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+	public static fun parse (Ljava/lang/String;Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+	public static fun valueOf (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+	public static fun values ()[Lio/debezium/connector/vitess/VitessConnectorConfig$CellPreference;
+}
+
+public final class io/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode : java/lang/Enum, io/debezium/config/EnumeratedValue {
+	public static final field INITIAL Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public static final field INITIAL_ONLY Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public static final field NEVER Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public fun getValue ()Ljava/lang/String;
+	public static fun parse (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public static fun parse (Ljava/lang/String;Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public fun shouldSnapshot ()Z
+	public fun shouldStream ()Z
+	public static fun valueOf (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public static fun values ()[Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+}
+
 public class io/debezium/connector/vitess/VitessDatabaseSchema : io/debezium/relational/RelationalDatabaseSchema {
 	public fun <init> (Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/schema/SchemaNameAdjuster;Lio/debezium/spi/topic/TopicNamingStrategy;Lio/debezium/relational/CustomConverterRegistry;Lio/debezium/connector/vitess/VitessTaskContext;)V
 	public fun applySchemaChangesForTable (Lio/debezium/relational/Table;)V
@@ -28,6 +149,42 @@ public class io/debezium/connector/vitess/VitessDatabaseSchema : io/debezium/rel
 	public static fun parse (Ljava/lang/String;)Lio/debezium/relational/TableId;
 	public fun refresh (Lio/debezium/relational/Table;)V
 	public fun refreshSchema (Lio/debezium/relational/TableId;)V
+}
+
+public class io/debezium/connector/vitess/VitessOffsetContext : io/debezium/pipeline/CommonOffsetContext {
+	public static final field SNAPSHOT_COMPLETED_KEY Ljava/lang/String;
+	public fun <init> (Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/connector/vitess/Vgtid;Ljava/time/Instant;Lio/debezium/pipeline/txmetadata/TransactionContext;)V
+	public fun event (Lio/debezium/spi/schema/DataCollectionId;Ljava/time/Instant;)V
+	public fun getCurrentVgtid ()Lio/debezium/connector/vitess/Vgtid;
+	public fun getOffset ()Ljava/util/Map;
+	public fun getRestartVgtid ()Lio/debezium/connector/vitess/Vgtid;
+	public fun getSourceInfoSchema ()Lorg/apache/kafka/connect/data/Schema;
+	public fun getTransactionContext ()Lio/debezium/pipeline/txmetadata/TransactionContext;
+	public static fun initialContext (Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/util/Clock;)Lio/debezium/connector/vitess/VitessOffsetContext;
+	public fun isInitialSnapshotRunning ()Z
+	public fun isSnapshotCompleted ()Z
+	public fun isSnapshotRunning ()Z
+	public fun markSnapshotRecord (Lio/debezium/connector/SnapshotRecord;)V
+	public fun postSnapshotCompletion ()V
+	public fun preSnapshotCompletion ()V
+	public fun preSnapshotStart (Z)V
+	public fun resetVgtid (Lio/debezium/connector/vitess/Vgtid;Ljava/time/Instant;)V
+	public fun rotateVgtid (Lio/debezium/connector/vitess/Vgtid;Ljava/time/Instant;)V
+	public fun setShard (Ljava/lang/String;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public class io/debezium/connector/vitess/VitessOffsetContext$Loader : io/debezium/pipeline/spi/OffsetContext$Loader {
+	public fun <init> (Lio/debezium/connector/vitess/VitessConnectorConfig;)V
+	public fun load (Ljava/util/Map;)Lio/debezium/connector/vitess/VitessOffsetContext;
+	public synthetic fun load (Ljava/util/Map;)Lio/debezium/pipeline/spi/OffsetContext;
+}
+
+public class io/debezium/connector/vitess/VitessStreamingChangeEventSource : io/debezium/pipeline/source/spi/StreamingChangeEventSource {
+	public fun <init> (Lio/debezium/pipeline/EventDispatcher;Lio/debezium/pipeline/ErrorHandler;Lio/debezium/util/Clock;Lio/debezium/connector/vitess/VitessDatabaseSchema;Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/connector/vitess/connection/ReplicationConnection;)V
+	public fun execute (Lio/debezium/pipeline/source/spi/ChangeEventSource$ChangeEventSourceContext;Lio/debezium/connector/vitess/VitessPartition;Lio/debezium/connector/vitess/VitessOffsetContext;)V
+	public synthetic fun execute (Lio/debezium/pipeline/source/spi/ChangeEventSource$ChangeEventSourceContext;Lio/debezium/pipeline/spi/Partition;Lio/debezium/pipeline/spi/OffsetContext;)V
+	public fun getOffsetActivityMonitor ()Ljava/util/Optional;
 }
 
 public class io/debezium/connector/vitess/VitessValueConverter : io/debezium/jdbc/JdbcValueConverters {
@@ -49,6 +206,10 @@ public class io/debezium/connector/vitess/VitessValueConverter : io/debezium/jdb
 	public static fun stringToLocalDate (Ljava/lang/String;)Ljava/time/LocalDate;
 	public static fun stringToTimestamp (Ljava/lang/String;)Ljava/sql/Timestamp;
 	public static fun stringToZonedDateTime (Ljava/lang/String;)Ljava/time/ZonedDateTime;
+}
+
+public class io/debezium/connector/vitess/connection/VStreamCopyCompletedEventException : java/lang/RuntimeException {
+	public fun <init> ()V
 }
 
 public class io/debezium/connector/vitess/connection/VitessColumnValue : io/debezium/connector/vitess/connection/ReplicationMessage$ColumnValue {
