@@ -210,4 +210,22 @@ class VitessConnectorConfigTest {
     val config = VitessConnectorConfig(minimalConfig().build())
     assertEquals(false, config.includeUnknownDatatypes())
   }
+
+  @Test
+  fun `initial_only snapshot mode copies without streaming`() {
+    val config = VitessConnectorConfig(minimalConfig().with("snapshot.mode", "initial_only").build())
+    assertEquals(SnapshotMode.INITIAL_ONLY, config.snapshotMode)
+    assertTrue(config.snapshotMode.shouldSnapshot())
+    assertFalse(config.snapshotMode.shouldStream())
+    // an empty gtid makes VStream copy the tables
+    assertEquals("", config.vgtid)
+  }
+
+  @Test
+  fun `initial and never snapshot modes keep streaming`() {
+    assertTrue(SnapshotMode.INITIAL.shouldSnapshot())
+    assertTrue(SnapshotMode.INITIAL.shouldStream())
+    assertFalse(SnapshotMode.NEVER.shouldSnapshot())
+    assertTrue(SnapshotMode.NEVER.shouldStream())
+  }
 }
