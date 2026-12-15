@@ -195,7 +195,12 @@ val debeziumClasses by tasks.registering(Copy::class) {
   exclude("**/VitessReplicationConnection*") // fix: private `newChannel` override
   exclude("**/VitessValueConverter*") // fix: custom type support (geo)
   exclude("**/VitessDatabaseSchema*") // fix: custom type support (geo)
-  exclude("**/VitessConnectorConfig*") // fix: overrides for cell hint, etc
+  exclude("**/VitessConnectorConfig*") // fix: overrides for cell hint, etc; feat: snapshot.mode=initial_only
+  // feat: snapshot.mode=initial_only (copy the tables, then stop consuming the VStream). The classes
+  // below are upstream's classes with only that change; drop them once upstream contains it.
+  exclude("**/VitessChangeRecordEmitter*")
+  exclude("**/VitessOffsetContext*")
+  exclude("**/VitessStreamingChangeEventSource*")
   // NB: VitessType, ReplicationMessageColumnValueResolver and VitessMetadata are NOT overridden on
   // this line: upstream >= 3.6.1 contains the BIT fix (debezium/dbz#2191) and >= 3.6.0 the
   // identifier quoting (PR #286), so upstream's classes are used directly.

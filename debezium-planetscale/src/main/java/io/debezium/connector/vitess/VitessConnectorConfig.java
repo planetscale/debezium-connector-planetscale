@@ -77,6 +77,13 @@ public class VitessConnectorConfig extends RelationalDatabaseConnectorConfig {
      */
     INITIAL("initial"),
 
+        /**
+         * Perform an initial snapshot when starting, if it does not detect a value in its offsets topic,
+         * and stop consuming the VStream once the copy of all tables has completed. No data changes
+         * that happen after the copy are captured.
+         */
+        INITIAL_ONLY("initial_only"),
+
     /**
      * Never perform an initial snapshot and only receive new data changes.
      */
@@ -87,6 +94,20 @@ public class VitessConnectorConfig extends RelationalDatabaseConnectorConfig {
     SnapshotMode(String value) {
       this.value = value;
     }
+
+        /**
+         * Whether this mode performs the initial VStream copy when no offset exists.
+         */
+        public boolean shouldSnapshot() {
+            return this == INITIAL || this == INITIAL_ONLY;
+        }
+
+        /**
+         * Whether this mode keeps streaming data changes after the initial VStream copy has completed.
+         */
+        public boolean shouldStream() {
+            return this != INITIAL_ONLY;
+        }
 
     @Override
     public String getValue() {
@@ -478,6 +499,8 @@ public class VitessConnectorConfig extends RelationalDatabaseConnectorConfig {
           .withDescription("The criteria for running a snapshot upon startup of the connector. "
                   + "Options include: "
                   + "'initial' (the default) to specify the connector should always perform an initial sync when required; "
+                    + "'initial_only' to specify the connector should perform an initial sync when required and then stop, "
+                    + "without streaming any subsequent data changes; "
                   + "'never' to specify the connector should never perform an initial sync ");
 
   public static final Field BIGINT_UNSIGNED_HANDLING_MODE = Field.create("bigint.unsigned.handling.mode")
@@ -661,7 +684,7 @@ public class VitessConnectorConfig extends RelationalDatabaseConnectorConfig {
   }
 
   public String getVgtid() {
-    if (getSnapshotMode() == SnapshotMode.INITIAL) {
+        if (getSnapshotMode().shouldSnapshot()) {
       return Vgtid.EMPTY_GTID;
     }
     String value = getConfig().getString(VGTID);
