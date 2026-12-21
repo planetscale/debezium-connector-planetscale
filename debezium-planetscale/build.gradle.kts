@@ -15,6 +15,7 @@ import net.bytebuddy.build.gradle.ByteBuddyTask
 import net.bytebuddy.build.gradle.Discovery
 import org.apache.tools.ant.filters.ReplaceTokens
 import java.time.LocalDate
+import java.util.zip.ZipFile
 
 plugins {
   application
@@ -200,9 +201,16 @@ val debeziumClasses by tasks.registering(Copy::class) {
   exclude("**/VitessReplicationConnection*") // fix: private `newChannel` override
   exclude("**/VitessValueConverter*") // fix: custom type support (geo)
   exclude("**/VitessDatabaseSchema*") // fix: custom type support (geo)
-  // NB: VitessConnectorConfig is NOT overridden on this line: upstream >= 3.7.0 contains vitess.cells /
-  // vitess.cell.preference (PR #300) and the config validation fixes (PR #295); the TLS/auth settings
-  // are read from the raw configuration by the Kotlin layer.
+  // feat: snapshot.mode=initial_only (copy the tables, then stop consuming the VStream). The classes
+  // below are upstream's classes with only that change; drop them once upstream contains it.
+  exclude("**/VitessConnectorConfig*")
+  exclude("**/VitessChangeRecordEmitter*")
+  exclude("**/VitessOffsetContext*")
+  // NB: anchored on the package, so that it does not also drop metrics/VitessStreamingChangeEventSourceMetrics.
+  exclude("**/vitess/VitessStreamingChangeEventSource*")
+  // NB: apart from snapshot.mode=initial_only, VitessConnectorConfig is upstream's: upstream >= 3.7.0
+  // contains vitess.cells / vitess.cell.preference (PR #300) and the config validation fixes (PR #295);
+  // the TLS/auth settings are read from the raw configuration by the Kotlin layer.
   // NB: VitessType, ReplicationMessageColumnValueResolver and VitessMetadata are NOT overridden on
   // this line: upstream >= 3.6.1 contains the BIT fix (debezium/dbz#2191) and >= 3.6.0 the
   // identifier quoting (PR #286), so upstream's classes are used directly.
@@ -218,13 +226,44 @@ val debeziumClassesPatched by tasks.registering(Copy::class) {
   dependsOn(tasks.compileJava)
 }
 
+// Every class of the upstream connectors has to end up in the build, either as upstream's class or as
+// the patched class that replaces it. An exclude pattern above that matches more than the classes
+// patched here would otherwise silently drop a class from the connector.
+val verifyDebeziumClasses by tasks.registering {
+  group = "verification"
+  description = "Check that no upstream Debezium connector class is missing from the build"
+  val connectorJars = debeziumConnectors.filter { it.name.startsWith("debezium-connector-") && it.name.endsWith(".jar") }
+  val classesDir = layout.buildDirectory.dir("debezium/classes")
+  inputs.files(connectorJars)
+  inputs.dir(classesDir)
+  dependsOn(debeziumClasses, debeziumClassesPatched)
+  doLast {
+    val missing = connectorJars.files.flatMap { jar ->
+      ZipFile(jar).use { zip ->
+        zip.entries().asSequence()
+          .map { it.name }
+          .filter { it.endsWith(".class") && !classesDir.get().file(it).asFile.exists() }
+          .map { "$it (${jar.name})" }
+          .toList()
+      }
+    }
+    if (missing.isNotEmpty()) {
+      throw GradleException(
+        "Upstream connector classes are excluded from the build but not replaced by a patched class:\n" +
+          missing.joinToString("\n") { "  - $it" } +
+          "\nNarrow the exclude pattern in debeziumClasses, or add the patched class.",
+      )
+    }
+  }
+}
+
 val transformVitess by tasks.registering(ByteBuddyTask::class) {
   group = "build"
   description = "Transform classes for use with Vitess plugin"
   source = layout.buildDirectory.dir("debezium/classes")
   target = layout.buildDirectory.dir("classes/kotlin-transformed/main")
   classPath.from(debeziumClasses, configurations.compileClasspath, configurations.runtimeClasspath)
-  dependsOn(tasks.compileKotlin, debeziumClasses, debeziumClassesPatched)
+  dependsOn(tasks.compileKotlin, debeziumClasses, debeziumClassesPatched, verifyDebeziumClasses)
 }
 
 val connectRoot = layout.buildDirectory.dir("connect")
