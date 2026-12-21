@@ -151,11 +151,6 @@ class PlanetscaleConventionsPlugin : Plugin<Project> {
     project.group = PlanetscaleBuild.PACKAGE_GROUP
     project.version = renderProjectVersion(debeziumVersion)
 
-    // project repositories
-    project.repositories {
-      mavenCentral()
-    }
-
     // configure extensions
     project.the<TestLoggerExtension>().apply { configureTestLogger() }
     project.the<SpotlessExtension>().apply { configureSpotless(project, libs) }
