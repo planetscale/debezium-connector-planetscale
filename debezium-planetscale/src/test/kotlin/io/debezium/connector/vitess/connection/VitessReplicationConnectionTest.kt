@@ -11,6 +11,7 @@ import io.debezium.connector.vitess.VitessConnectorConfig
 import io.debezium.relational.RelationalDatabaseConnectorConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 internal class VitessReplicationConnectionTest {
@@ -53,28 +54,58 @@ internal class VitessReplicationConnectionTest {
   private fun rule(match: String, filter: String): Binlogdata.Rule =
     Binlogdata.Rule.newBuilder().setMatch(match).setFilter(filter).build()
 
+  /** The tables of the keyspace, and whether the connector asked vtgate for them. */
+  private class Tables(private val names: List<String>) : java.util.function.Supplier<List<String>> {
+    var queried = false
+    override fun get(): List<String> {
+      queried = true
+      return names
+    }
+  }
+
   @Test fun snapshotSelectOverrides_emptyByDefault() {
     assertTrue(connection().snapshotSelectOverrides.isEmpty())
   }
 
-  @Test fun snapshotSelectOverrides_replaceTheRuleOfTheTable() {
+  @Test fun buildFilter_hasNoRulesWithoutIncludeListAndOverrides() {
+    val tables = Tables(listOf("t1", "t2"))
+
+    // No rules: no filter is sent and vtgate streams all the tables.
+    assertEquals(0, connection().buildFilter(tables).rulesCount)
+    assertFalse(tables.queried)
+  }
+
+  @Test fun buildFilter_withIncludeListOnly_hasOneRulePerIncludedTable() {
+    val connection = connection(
+      RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.t1,$keyspace.t2",
+    )
+
+    val filter = connection.buildFilter(Tables(listOf("t1", "t2", "t3"))).build()
+    assertEquals(listOf(rule("t1", "select * from `t1`"), rule("t2", "select * from `t2`")), filter.rulesList)
+  }
+
+  @Test fun buildFilter_withOverridesOnly_endsWithARuleThatMatchesAllTables() {
     val connection = connection(
       overrides to "$keyspace.t1",
       "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
     )
+    assertEquals(mapOf("t1" to "select * from t1 where id > 10"), connection.snapshotSelectOverrides)
 
-    val selectOverrides = connection.snapshotSelectOverrides
-    assertEquals(mapOf("t1" to "select * from t1 where id > 10"), selectOverrides)
+    val tables = Tables(listOf("t1", "t2"))
+    val filter = connection.buildFilter(tables).build()
 
-    // Without a table include list all the tables get a rule, otherwise only t1 would be streamed.
-    val filter = connection.buildFilter(listOf("t1", "t2"), selectOverrides).build()
+    // The override comes first, because VStream uses the first rule that matches a table. The last
+    // rule keeps all the other tables streamed as without a filter, including the tables that are
+    // created after the VStream has started.
     assertEquals(
-      listOf(rule("t1", "select * from t1 where id > 10"), rule("t2", "select * from `t2`")),
+      listOf(rule("t1", "select * from t1 where id > 10"), rule("/.*", "")),
       filter.rulesList,
     )
+    // The rules do not depend on the tables that exist when the VStream starts.
+    assertFalse(tables.queried)
   }
 
-  @Test fun snapshotSelectOverrides_respectTheTableIncludeList() {
+  @Test fun buildFilter_withOverridesAndIncludeList_respectsTheIncludeList() {
     val connection = connection(
       RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.t1,$keyspace.t2",
       overrides to "$keyspace.t2,$keyspace.t3",
@@ -82,8 +113,9 @@ internal class VitessReplicationConnectionTest {
       "$overrides.$keyspace.t3" to "select * from t3 where id > 10",
     )
 
-    // t3 has an override but is not in the table include list, so it gets no rule.
-    val filter = connection.buildFilter(listOf("t1", "t2", "t3"), connection.snapshotSelectOverrides).build()
+    // t3 has an override but is not in the table include list, so it gets no rule. There is no rule
+    // that matches all the tables either: the include list restricts the VStream.
+    val filter = connection.buildFilter(Tables(listOf("t1", "t2", "t3"))).build()
     assertEquals(
       listOf(rule("t1", "select * from `t1`"), rule("t2", "select id, name from t2")),
       filter.rulesList,
@@ -97,5 +129,7 @@ internal class VitessReplicationConnectionTest {
     )
 
     assertTrue(connection.snapshotSelectOverrides.isEmpty())
+    // An override that is ignored does not turn the filter on.
+    assertEquals(0, connection.buildFilter(Tables(listOf("t1"))).rulesCount)
   }
 }

@@ -44,6 +44,22 @@ cp server/sample-application.properties server/ps.properties
 make -C server run
 ```
 
+## Connector behavior that differs from Debezium
+
+### `snapshot.select.statement.overrides`
+
+The statement of an override is sent to Vitess as the VStream filter of its table. This is not the same as what the Debezium documentation describes for this property:
+
+- The statement filters the changes that are streamed as well as the rows that are copied, also with `snapshot.mode=never`. Changes to rows that the statement does not select are not captured.
+- A change is captured when the statement selects the row before or after the change. An update that moves a row out of what the statement selects is therefore still captured, as an update, but the changes to that row that follow are not, including its delete. With a filter such as `where deleted = 0`, the update that soft-deletes a row is the last change that is captured for it.
+- The statement has to be one that VStream filters support. A statement that is not supported makes the stream fail.
+- Without `table.include.list`, the tables that have no override are captured as usual, including tables that are created while the connector is running.
+
+```properties
+snapshot.select.statement.overrides=my_keyspace.orders
+snapshot.select.statement.overrides.my_keyspace.orders=select * from orders where created_at > '2026-01-01'
+```
+
 ## Documentation
 
 https://planetscale.com/docs/vitess/integrations/debezium#debezium-connector-for-planetscale
