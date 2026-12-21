@@ -55,7 +55,7 @@ The statement of an override is sent to Vitess as the VStream filter of its tabl
 - VStream uses the columns and the `WHERE` clause of the statement. A statement that it cannot use as a filter, such as one with a join, makes the stream fail. Other clauses, such as `LIMIT` and `ORDER BY`, are ignored without an error: a statement that ends in `limit 1000` copies the whole table.
 - Changing the statement of an override does not copy the table again. Rows that the new statement selects and the old one did not are captured from their next change on.
 - Without `table.include.list`, the tables that have no override are captured as usual, including tables that are created while the connector is running.
-- Without `table.include.list`, an override for a table that is not in the keyspace makes the connector fail when it starts, so that a misspelled table name does not leave the table captured without its filter. Table names are case sensitive. With `table.include.list`, an override for a table that is not captured is ignored with a warning.
+- An override for a table that is not in the keyspace makes the connector fail when it starts, so that a misspelled table name does not leave the table captured without its filter. The table name of an override is case sensitive, also when `table.include.list` matches the table in another case. With `table.include.list`, an override for a table that exists but is not captured is ignored with a warning.
 
 ```properties
 snapshot.select.statement.overrides=my_keyspace.orders
