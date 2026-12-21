@@ -316,7 +316,39 @@ val connectDist by tasks.registering {
   )
 }
 
+// End-to-end tests of the packaged connector: the Kafka Connect package that `assembleConnectLayout`
+// builds is loaded by a real Connect worker, next to a real vtgate. Unlike the unit tests, they do
+// not have the upstream connector on their classpath, so they see the connector as it is shipped.
+testing {
+  suites {
+    register<JvmTestSuite>("e2eTest") {
+      targets.all {
+        testTask.configure {
+          description = "Run the end-to-end tests of the packaged connector (needs Docker)"
+          useJUnitPlatform()
+          dependsOn(assembleConnectLayout)
+          shouldRunAfter(tasks.named("test"))
+          systemProperty("connector.plugin.dir", connectOut.get().asFile.absolutePath)
+          outputs.cacheIf { false }
+          outputs.upToDateWhen { false }
+        }
+      }
+    }
+  }
+}
+
+// The end-to-end tests reuse the Vitess container and the test certificate authority of the unit tests.
+configurations.named("e2eTestImplementation") { extendsFrom(configurations.testImplementation.get()) }
+configurations.named("e2eTestRuntimeOnly") { extendsFrom(configurations.testRuntimeOnly.get()) }
+dependencies {
+  "e2eTestImplementation"(sourceSets.test.get().output)
+}
+
 tasks {
+  check {
+    dependsOn(testing.suites.named("e2eTest"))
+  }
+
   jar {
     from(transformVitess)
     dependsOn(transformVitess)

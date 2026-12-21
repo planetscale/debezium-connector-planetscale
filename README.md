@@ -18,6 +18,12 @@ Requires Java 21.
 ./gradlew build
 ```
 
+The build runs the unit tests and the end-to-end tests, and both need Docker. The end-to-end tests load the Kafka Connect package into a Connect worker and run it against a local vtgate. To run only those:
+
+```bash
+./gradlew :debezium-planetscale:e2eTest
+```
+
 The build produces the following artifacts under `debezium-planetscale/build/`:
 
 | Modality | Artifact | Shading |
