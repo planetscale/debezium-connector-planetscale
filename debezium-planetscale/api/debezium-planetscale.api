@@ -117,10 +117,13 @@ public final class io/debezium/connector/vitess/VitessConnectorConfig$BigIntUnsi
 
 public final class io/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode : java/lang/Enum, io/debezium/config/EnumeratedValue {
 	public static final field INITIAL Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public static final field INITIAL_ONLY Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
 	public static final field NEVER Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
 	public fun getValue ()Ljava/lang/String;
 	public static fun parse (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
 	public static fun parse (Ljava/lang/String;Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
+	public fun shouldSnapshot ()Z
+	public fun shouldStream ()Z
 	public static fun valueOf (Ljava/lang/String;)Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
 	public static fun values ()[Lio/debezium/connector/vitess/VitessConnectorConfig$SnapshotMode;
 }
@@ -134,6 +137,40 @@ public class io/debezium/connector/vitess/VitessDatabaseSchema : io/debezium/rel
 	public static fun parse (Ljava/lang/String;)Lio/debezium/relational/TableId;
 	public fun refresh (Lio/debezium/relational/Table;)V
 	public fun refreshSchema (Lio/debezium/relational/TableId;)V
+}
+
+public class io/debezium/connector/vitess/VitessOffsetContext : io/debezium/pipeline/CommonOffsetContext {
+	public static final field SNAPSHOT_COMPLETED_KEY Ljava/lang/String;
+	public fun <init> (Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/connector/vitess/Vgtid;Ljava/time/Instant;Lio/debezium/pipeline/txmetadata/TransactionContext;)V
+	public fun event (Lio/debezium/spi/schema/DataCollectionId;Ljava/time/Instant;)V
+	public fun getOffset ()Ljava/util/Map;
+	public fun getRestartVgtid ()Lio/debezium/connector/vitess/Vgtid;
+	public fun getSourceInfoSchema ()Lorg/apache/kafka/connect/data/Schema;
+	public fun getTransactionContext ()Lio/debezium/pipeline/txmetadata/TransactionContext;
+	public static fun initialContext (Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/util/Clock;)Lio/debezium/connector/vitess/VitessOffsetContext;
+	public fun isInitialSnapshotRunning ()Z
+	public fun isSnapshotCompleted ()Z
+	public fun isSnapshotRunning ()Z
+	public fun markSnapshotRecord (Lio/debezium/connector/SnapshotRecord;)V
+	public fun postSnapshotCompletion ()V
+	public fun preSnapshotCompletion ()V
+	public fun preSnapshotStart (Z)V
+	public fun resetVgtid (Lio/debezium/connector/vitess/Vgtid;Ljava/time/Instant;)V
+	public fun rotateVgtid (Lio/debezium/connector/vitess/Vgtid;Ljava/time/Instant;)V
+	public fun setShard (Ljava/lang/String;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public class io/debezium/connector/vitess/VitessOffsetContext$Loader : io/debezium/pipeline/spi/OffsetContext$Loader {
+	public fun <init> (Lio/debezium/connector/vitess/VitessConnectorConfig;)V
+	public fun load (Ljava/util/Map;)Lio/debezium/connector/vitess/VitessOffsetContext;
+	public synthetic fun load (Ljava/util/Map;)Lio/debezium/pipeline/spi/OffsetContext;
+}
+
+public class io/debezium/connector/vitess/VitessStreamingChangeEventSource : io/debezium/pipeline/source/spi/StreamingChangeEventSource {
+	public fun <init> (Lio/debezium/pipeline/EventDispatcher;Lio/debezium/pipeline/ErrorHandler;Lio/debezium/util/Clock;Lio/debezium/connector/vitess/VitessDatabaseSchema;Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/connector/vitess/connection/ReplicationConnection;)V
+	public fun execute (Lio/debezium/pipeline/source/spi/ChangeEventSource$ChangeEventSourceContext;Lio/debezium/connector/vitess/VitessPartition;Lio/debezium/connector/vitess/VitessOffsetContext;)V
+	public synthetic fun execute (Lio/debezium/pipeline/source/spi/ChangeEventSource$ChangeEventSourceContext;Lio/debezium/pipeline/spi/Partition;Lio/debezium/pipeline/spi/OffsetContext;)V
 }
 
 public class io/debezium/connector/vitess/VitessValueConverter : io/debezium/jdbc/JdbcValueConverters {
@@ -155,6 +192,10 @@ public class io/debezium/connector/vitess/VitessValueConverter : io/debezium/jdb
 	public static fun stringToLocalDate (Ljava/lang/String;)Ljava/time/LocalDate;
 	public static fun stringToTimestamp (Ljava/lang/String;)Ljava/sql/Timestamp;
 	public static fun stringToZonedDateTime (Ljava/lang/String;)Ljava/time/ZonedDateTime;
+}
+
+public class io/debezium/connector/vitess/connection/VStreamCopyCompletedEventException : java/lang/RuntimeException {
+	public fun <init> ()V
 }
 
 public class io/debezium/connector/vitess/connection/VitessColumnValue : io/debezium/connector/vitess/connection/ReplicationMessage$ColumnValue {
