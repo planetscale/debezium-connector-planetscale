@@ -6,11 +6,13 @@
 package io.debezium.connector.vitess.connection
 
 import binlogdata.Binlogdata
+import io.debezium.DebeziumException
 import io.debezium.config.Configuration
 import io.debezium.connector.vitess.VitessConnectorConfig
 import io.debezium.relational.RelationalDatabaseConnectorConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -101,8 +103,33 @@ internal class VitessReplicationConnectionTest {
       listOf(rule("t1", "select * from t1 where id > 10"), rule("/.*", "")),
       filter.rulesList,
     )
-    // The rules do not depend on the tables that exist when the VStream starts.
-    assertFalse(tables.queried)
+    // The tables are looked up, to check that the table of the override exists.
+    assertTrue(tables.queried)
+  }
+
+  @Test fun buildFilter_withOverridesOnly_rejectsAnOverrideForAMissingTable() {
+    val connection = connection(
+      overrides to "$keyspace.t1,$keyspace.t9",
+      "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
+      "$overrides.$keyspace.t9" to "select * from t9 where id > 10",
+    )
+
+    // VStream would only reject the rule for t9 when it copies. When it only streams, the rule
+    // would match nothing, without a sign that the override is not applied.
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1", "t2"))) }
+    assertTrue("[t9]" in failure.message!!, failure.message)
+    assertTrue(keyspace in failure.message!!, failure.message)
+  }
+
+  @Test fun buildFilter_withOverridesOnly_rejectsAnOverrideThatDiffersInCase() {
+    val connection = connection(
+      overrides to "$keyspace.Orders",
+      "$overrides.$keyspace.Orders" to "select * from Orders where id > 10",
+    )
+
+    // The rule would not match the table orders, which would then be streamed without the filter.
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
+    assertTrue("[Orders]" in failure.message!!, failure.message)
   }
 
   @Test fun buildFilter_withOverridesAndIncludeList_respectsTheIncludeList() {
@@ -113,7 +140,8 @@ internal class VitessReplicationConnectionTest {
       "$overrides.$keyspace.t3" to "select * from t3 where id > 10",
     )
 
-    // t3 has an override but is not in the table include list, so it gets no rule. There is no rule
+    // t3 has an override but is not in the table include list, so it gets no rule and a warning:
+    // the table is not captured, so nothing is streamed without its filter. There is no rule
     // that matches all the tables either: the include list restricts the VStream.
     val filter = connection.buildFilter(Tables(listOf("t1", "t2", "t3"))).build()
     assertEquals(

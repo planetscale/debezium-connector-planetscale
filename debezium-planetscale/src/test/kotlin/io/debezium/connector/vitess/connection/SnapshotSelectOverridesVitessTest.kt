@@ -84,7 +84,8 @@ internal class SnapshotSelectOverridesVitessTest {
         .build(),
     )
     val filter = VitessReplicationConnection(config, null)
-      .buildFilter { error("the tables of the keyspace are not needed without a table include list") }
+      // the tables of the keyspace are only used to check that the table of the override exists
+      .buildFilter { listOf("so_filtered") }
       .build()
 
     val received = CopyOnWriteArrayList<Row>()
