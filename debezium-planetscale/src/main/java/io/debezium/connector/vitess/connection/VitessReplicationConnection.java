@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import com.planetscale.debezium.mtls.TlsUtils;
@@ -342,12 +343,7 @@ public class VitessReplicationConnection implements ReplicationConnection {
     Vtgate.VStreamFlags vStreamFlags = vStreamFlagsBuilder.build();
 
     // Add filtering for whitelist tables and snapshot select statement overrides
-    Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
-    Map<String, String> selectOverrides = getSnapshotSelectOverrides();
-    if (!Strings.isNullOrEmpty(config.tableIncludeList()) || !selectOverrides.isEmpty()) {
-      final List<String> allTables = new VitessMetadata(config).getTables();
-      filterBuilder = buildFilter(allTables, selectOverrides);
-    }
+    Binlogdata.Filter.Builder filterBuilder = buildFilter(() -> new VitessMetadata(config).getTables());
     // Providing a vgtid MySQL56/19eb2657-abc2-11ea-8ffc-0242ac11000a:1-61 here will make VStream to
     // start receiving row-changes from MySQL56/19eb2657-abc2-11ea-8ffc-0242ac11000a:1-62
     Vtgate.VStreamRequest.Builder vstreamBuilder = Vtgate.VStreamRequest.newBuilder()
@@ -365,19 +361,46 @@ public class VitessReplicationConnection implements ReplicationConnection {
     LOGGER.info("Started VStream {}", request);
   }
 
+  /** Matches every table. This is the rule that vtgate uses when a VStream is started without a filter. */
+  static final String MATCH_ALL_TABLES = "/.*";
+
   /**
    * Build the VStream filter. A filter with rules restricts the VStream to the tables that match a
-   * rule, so as soon as a single rule is needed there is one rule for every table that has to be
-   * streamed: the tables of the table include list if there is one, all the tables otherwise.
+   * rule, and VStream uses the first rule that matches a table, both for the rows that it copies
+   * and for the changes that it streams.
    *
-   * @param allTables all the tables of the keyspace
-   * @param selectOverrides the select statement to use instead of {@code select * from <table>}, by table name
+   * <ul>
+   * <li>Without a table include list and without select overrides there are no rules, and vtgate
+   * streams all the tables.</li>
+   * <li>With a table include list there is one rule for each of its tables, with the select
+   * override of the table if there is one.</li>
+   * <li>With select overrides only, there is one rule for each override, followed by a rule that
+   * matches all the tables. The other tables are then streamed as they are without a filter,
+   * including the tables that are created after the VStream has started.</li>
+   * </ul>
+   *
+   * @param allTables supplies all the tables of the keyspace; only used with a table include list
+   * @return the filter, without rules if the VStream needs no filter
    */
-  Binlogdata.Filter.Builder buildFilter(List<String> allTables, Map<String, String> selectOverrides) {
+  Binlogdata.Filter.Builder buildFilter(Supplier<List<String>> allTables) {
     Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
-    List<String> tables = Strings.isNullOrEmpty(config.tableIncludeList())
-            ? allTables
-            : VitessConnector.getIncludedTables(config, allTables);
+    Map<String, String> selectOverrides = getSnapshotSelectOverrides();
+
+    if (Strings.isNullOrEmpty(config.tableIncludeList())) {
+      if (selectOverrides.isEmpty()) {
+        return filterBuilder;
+      }
+      selectOverrides.forEach((table, sql) -> {
+        LOGGER.info("Using the snapshot select statement override for table {}: {}", table, sql);
+        filterBuilder.addRules(Binlogdata.Rule.newBuilder().setMatch(table).setFilter(sql).build());
+      });
+      // The overrides come first: the first rule that matches a table is the one that is used
+      LOGGER.info("Add vstream table filtering: {}", MATCH_ALL_TABLES);
+      filterBuilder.addRules(Binlogdata.Rule.newBuilder().setMatch(MATCH_ALL_TABLES).build());
+      return filterBuilder;
+    }
+
+    List<String> tables = VitessConnector.getIncludedTables(config, allTables.get());
     for (String table : tables) {
       String sql = selectOverrides.get(table);
       if (sql == null) {
