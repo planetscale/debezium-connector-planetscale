@@ -379,16 +379,37 @@ public class VitessReplicationConnection implements ReplicationConnection {
    * including the tables that are created after the VStream has started.</li>
    * </ul>
    *
-   * @param allTables supplies all the tables of the keyspace; only used with a table include list
+   * @param allTables supplies all the tables of the keyspace; not used without a table include
+   *            list and without select overrides
    * @return the filter, without rules if the VStream needs no filter
+   * @throws DebeziumException if there is no table include list and a select override is for a
+   *             table that is not in the keyspace
    */
   Binlogdata.Filter.Builder buildFilter(Supplier<List<String>> allTables) {
     Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
     Map<String, String> selectOverrides = getSnapshotSelectOverrides();
+    if (!selectOverrides.isEmpty()) {
+      // Debezium documents the property as one that only affects the snapshot
+      LOGGER.warn("snapshot.select.statement.overrides is set for tables {}. The statements are used as VStream filters, "
+              + "so they filter the changes that are streamed as well as the rows that are copied.", selectOverrides.keySet());
+    }
 
     if (Strings.isNullOrEmpty(config.tableIncludeList())) {
       if (selectOverrides.isEmpty()) {
         return filterBuilder;
+      }
+      // VStream only rejects a rule for a table that does not exist when it copies. When it only
+      // streams, the rule matches nothing, and a table that was meant by a misspelled override
+      // is matched by the last rule and streamed without its filter. So reject it here.
+      List<String> existingTables = allTables.get();
+      List<String> missingTables = selectOverrides.keySet().stream()
+              .filter(table -> !existingTables.contains(table))
+              .collect(Collectors.toList());
+      if (!missingTables.isEmpty()) {
+        throw new DebeziumException(String.format(
+                "The snapshot select statement overrides are for tables that are not in keyspace %s: %s. "
+                        + "Table names are case sensitive. Fix or remove these overrides.",
+                config.getKeyspace(), missingTables));
       }
       selectOverrides.forEach((table, sql) -> {
         LOGGER.info("Using the snapshot select statement override for table {}: {}", table, sql);
