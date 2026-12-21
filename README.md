@@ -51,9 +51,11 @@ make -C server run
 The statement of an override is sent to Vitess as the VStream filter of its table. This is not the same as what the Debezium documentation describes for this property:
 
 - The statement filters the changes that are streamed as well as the rows that are copied, also with `snapshot.mode=never`. Changes to rows that the statement does not select are not captured.
-- A change is captured when the statement selects the row before or after the change. An update that moves a row out of what the statement selects is therefore still captured, as an update, but the changes to that row that follow are not, including its delete. With a filter such as `where deleted = 0`, the update that soft-deletes a row is the last change that is captured for it.
-- The statement has to be one that VStream filters support. A statement that is not supported makes the stream fail.
+- A change is captured when the statement selects the row before or after the change. An update that moves a row out of what the statement selects is therefore still captured, but the changes to that row that follow are not, including its delete. With a filter such as `where deleted = 0`, the update that soft-deletes a row is the last change that is captured for it. How that update is captured depends on the Vitess version: as an update on Vitess 23 and later, and as a delete on earlier versions, which send only the row as it was before the update.
+- VStream uses the columns and the `WHERE` clause of the statement. A statement that it cannot use as a filter, such as one with a join, makes the stream fail. Other clauses, such as `LIMIT` and `ORDER BY`, are ignored without an error: a statement that ends in `limit 1000` copies the whole table.
+- Changing the statement of an override does not copy the table again. Rows that the new statement selects and the old one did not are captured from their next change on.
 - Without `table.include.list`, the tables that have no override are captured as usual, including tables that are created while the connector is running.
+- Without `table.include.list`, an override for a table that is not in the keyspace makes the connector fail when it starts, so that a misspelled table name does not leave the table captured without its filter. Table names are case sensitive. With `table.include.list`, an override for a table that is not captured is ignored with a warning.
 
 ```properties
 snapshot.select.statement.overrides=my_keyspace.orders
