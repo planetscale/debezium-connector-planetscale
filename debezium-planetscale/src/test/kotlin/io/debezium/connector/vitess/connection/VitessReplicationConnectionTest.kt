@@ -199,14 +199,30 @@ internal class VitessReplicationConnectionTest {
     assertEquals(0, connection.buildFilter(Tables(emptyList())).rulesCount)
   }
 
-  @Test fun snapshotSelectOverrides_ignoreOtherKeyspaces() {
+  @Test fun snapshotSelectOverrides_rejectAnOverrideForAnotherKeyspace() {
     val connection = connection(
-      overrides to "other_keyspace.t1",
-      "$overrides.other_keyspace.t1" to "select * from t1 where id > 10",
+      overrides to "test_keyspce.t1",
+      "$overrides.test_keyspce.t1" to "select * from t1 where id > 10",
     )
 
-    assertTrue(connection.snapshotSelectOverrides.isEmpty())
-    // An override that is ignored does not turn the filter on.
-    assertEquals(0, connection.buildFilter(Tables(listOf("t1"))).rulesCount)
+    // A misspelled keyspace cannot be told apart from another keyspace. Ignoring the override
+    // would leave t1 captured without its filter.
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
+    assertTrue("test_keyspce.t1" in failure.message!!, failure.message)
+    assertTrue(keyspace in failure.message!!, failure.message)
+  }
+
+  @Test fun snapshotSelectOverrides_rejectAKeyspaceThatDiffersInCase() {
+    val otherCase = keyspace.uppercase()
+    val connection = connection(
+      RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$otherCase.orders",
+      overrides to "$otherCase.orders",
+      "$overrides.$otherCase.orders" to "select * from orders where id > 10",
+    )
+
+    // The table include list matches without regard to case, so orders is captured, and it would
+    // be captured without its filter.
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
+    assertTrue("$otherCase.orders" in failure.message!!, failure.message)
   }
 }

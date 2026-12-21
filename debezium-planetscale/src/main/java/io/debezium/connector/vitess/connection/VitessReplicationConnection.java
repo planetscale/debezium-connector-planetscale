@@ -437,6 +437,9 @@ public class VitessReplicationConnection implements ReplicationConnection {
    * Get the statements of {@code snapshot.select.statement.overrides} by table name. The statement
    * is sent as the VStream filter of the table, so it applies to the rows that are copied as well
    * as to the changes that are streamed, and it has to be a statement that VStream filters support.
+   *
+   * @throws DebeziumException if a select override is for a table in another keyspace than the one
+   *             of the connector, which also is what a misspelled keyspace looks like
    */
   Map<String, String> getSnapshotSelectOverrides() {
     Map<String, String> selectOverrides = new LinkedHashMap<>();
@@ -444,9 +447,11 @@ public class VitessReplicationConnection implements ReplicationConnection {
       TableId tableId = (TableId) dataCollectionId;
       String keyspace = tableId.schema() != null ? tableId.schema() : tableId.catalog();
       if (keyspace != null && !keyspace.equals(config.getKeyspace())) {
-        LOGGER.warn("Ignoring the snapshot select statement override for table {} because it is not in keyspace {}",
-                tableId, config.getKeyspace());
-        return;
+        // Ignoring it would leave the table that was meant captured without its filter
+        throw new DebeziumException(String.format(
+                "The snapshot select statement override for table %s is not for keyspace %s, the keyspace of this connector. "
+                        + "Keyspace names are case sensitive. Fix or remove this override.",
+                tableId, config.getKeyspace()));
       }
       selectOverrides.put(tableId.table(), statement);
     });
