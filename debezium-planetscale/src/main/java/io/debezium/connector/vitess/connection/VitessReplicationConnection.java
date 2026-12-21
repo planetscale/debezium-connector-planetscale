@@ -382,35 +382,26 @@ public class VitessReplicationConnection implements ReplicationConnection {
    * @param allTables supplies all the tables of the keyspace; not used without a table include
    *            list and without select overrides
    * @return the filter, without rules if the VStream needs no filter
-   * @throws DebeziumException if there is no table include list and a select override is for a
-   *             table that is not in the keyspace
+   * @throws DebeziumException if a select override is for a table that is not in the keyspace, or
+   *             if the tables of the keyspace are not known while there are select overrides
    */
   Binlogdata.Filter.Builder buildFilter(Supplier<List<String>> allTables) {
     Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
     Map<String, String> selectOverrides = getSnapshotSelectOverrides();
+    boolean hasIncludeList = !Strings.isNullOrEmpty(config.tableIncludeList());
+    if (selectOverrides.isEmpty() && !hasIncludeList) {
+      return filterBuilder;
+    }
+
+    List<String> existingTables = allTables.get();
     if (!selectOverrides.isEmpty()) {
       // Debezium documents the property as one that only affects the snapshot
       LOGGER.warn("snapshot.select.statement.overrides is set for tables {}. The statements are used as VStream filters, "
               + "so they filter the changes that are streamed as well as the rows that are copied.", selectOverrides.keySet());
+      checkSelectOverrides(selectOverrides, existingTables);
     }
 
-    if (Strings.isNullOrEmpty(config.tableIncludeList())) {
-      if (selectOverrides.isEmpty()) {
-        return filterBuilder;
-      }
-      // VStream only rejects a rule for a table that does not exist when it copies. When it only
-      // streams, the rule matches nothing, and a table that was meant by a misspelled override
-      // is matched by the last rule and streamed without its filter. So reject it here.
-      List<String> existingTables = allTables.get();
-      List<String> missingTables = selectOverrides.keySet().stream()
-              .filter(table -> !existingTables.contains(table))
-              .collect(Collectors.toList());
-      if (!missingTables.isEmpty()) {
-        throw new DebeziumException(String.format(
-                "The snapshot select statement overrides are for tables that are not in keyspace %s: %s. "
-                        + "Table names are case sensitive. Fix or remove these overrides.",
-                config.getKeyspace(), missingTables));
-      }
+    if (!hasIncludeList) {
       selectOverrides.forEach((table, sql) -> {
         LOGGER.info("Using the snapshot select statement override for table {}: {}", table, sql);
         filterBuilder.addRules(Binlogdata.Rule.newBuilder().setMatch(table).setFilter(sql).build());
@@ -421,7 +412,7 @@ public class VitessReplicationConnection implements ReplicationConnection {
       return filterBuilder;
     }
 
-    List<String> tables = VitessConnector.getIncludedTables(config, allTables.get());
+    List<String> tables = VitessConnector.getIncludedTables(config, existingTables);
     for (String table : tables) {
       String sql = selectOverrides.get(table);
       if (sql == null) {
@@ -441,6 +432,36 @@ public class VitessReplicationConnection implements ReplicationConnection {
       }
     }
     return filterBuilder;
+  }
+
+  /**
+   * Reject select overrides that would not be applied to the table that they are meant for.
+   *
+   * <p>
+   * A rule only matches a table with exactly the same name. VStream rejects a rule for a table that
+   * does not exist only when it copies, and with a table include list such an override gets no rule
+   * at all. In both cases a table that was meant by a misspelled override can be captured without
+   * its filter: through the rule that matches all the tables, or because the table include list
+   * matches without regard to case.
+   */
+  private void checkSelectOverrides(Map<String, String> selectOverrides, List<String> existingTables) {
+    if (existingTables.isEmpty()) {
+      // The lookup of the tables returns an empty list when its query fails. Without rules no
+      // filter is sent, and the tables would be streamed without their select overrides.
+      throw new DebeziumException(String.format(
+              "No tables were found in keyspace %s, so the snapshot select statement overrides for tables %s cannot be applied. "
+                      + "Check that the keyspace has tables and that the connector can list them.",
+              config.getKeyspace(), selectOverrides.keySet()));
+    }
+    List<String> missingTables = selectOverrides.keySet().stream()
+            .filter(table -> !existingTables.contains(table))
+            .collect(Collectors.toList());
+    if (!missingTables.isEmpty()) {
+      throw new DebeziumException(String.format(
+              "The snapshot select statement overrides are for tables that are not in keyspace %s: %s. "
+                      + "Table names are case sensitive. Fix or remove these overrides.",
+              config.getKeyspace(), missingTables));
+    }
   }
 
   /**

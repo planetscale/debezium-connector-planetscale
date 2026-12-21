@@ -140,14 +140,63 @@ internal class VitessReplicationConnectionTest {
       "$overrides.$keyspace.t3" to "select * from t3 where id > 10",
     )
 
-    // t3 has an override but is not in the table include list, so it gets no rule and a warning:
-    // the table is not captured, so nothing is streamed without its filter. There is no rule
+    // t3 exists and has an override but is not in the table include list, so it gets no rule and a
+    // warning: the table is not captured, so nothing is streamed without its filter. There is no rule
     // that matches all the tables either: the include list restricts the VStream.
     val filter = connection.buildFilter(Tables(listOf("t1", "t2", "t3"))).build()
     assertEquals(
       listOf(rule("t1", "select * from `t1`"), rule("t2", "select id, name from t2")),
       filter.rulesList,
     )
+  }
+
+  @Test fun buildFilter_withOverridesAndIncludeList_rejectsAnOverrideThatDiffersInCase() {
+    val connection = connection(
+      RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.Orders",
+      overrides to "$keyspace.Orders",
+      "$overrides.$keyspace.Orders" to "select * from Orders where id > 10",
+    )
+
+    // The table include list matches without regard to case, so the table orders is captured, but
+    // the override is looked up by its exact name and would not be applied to it.
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
+    assertTrue("[Orders]" in failure.message!!, failure.message)
+  }
+
+  @Test fun buildFilter_withOverridesAndIncludeList_rejectsAnOverrideForAMissingTable() {
+    val connection = connection(
+      RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.orders",
+      overrides to "$keyspace.ordrs",
+      "$overrides.$keyspace.ordrs" to "select * from ordrs where id > 10",
+    )
+
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
+    assertTrue("[ordrs]" in failure.message!!, failure.message)
+  }
+
+  @Test fun buildFilter_withOverrides_rejectsAnEmptyTableList() {
+    val settings = arrayOf(
+      overrides to "$keyspace.t1",
+      "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
+    )
+
+    // The lookup of the tables returns an empty list when its query fails. With a table include
+    // list there would then be no rules, no filter, and t1 would be streamed without its override.
+    listOf(
+      connection(*settings),
+      connection(RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.t1", *settings),
+    ).forEach { connection ->
+      val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(emptyList())) }
+      assertTrue("No tables were found" in failure.message!!, failure.message)
+    }
+  }
+
+  @Test fun buildFilter_withIncludeListOnly_hasNoRulesForAnEmptyTableList() {
+    val connection = connection(RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.t1")
+
+    // Unchanged: without overrides there is nothing that a missing filter fails to keep out, and
+    // the connector still drops the changes of the tables that are not included.
+    assertEquals(0, connection.buildFilter(Tables(emptyList())).rulesCount)
   }
 
   @Test fun snapshotSelectOverrides_ignoreOtherKeyspaces() {
