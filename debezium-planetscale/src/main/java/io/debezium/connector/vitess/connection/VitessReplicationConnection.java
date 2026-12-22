@@ -27,6 +27,7 @@ import io.debezium.connector.vitess.VitessConnectorConfig;
 import io.debezium.connector.vitess.VitessDatabaseSchema;
 import io.debezium.connector.vitess.VitessMetadata;
 import io.debezium.connector.vitess.pipeline.txmetadata.ShardEpochMap;
+import io.debezium.relational.RelationalDatabaseConnectorConfig;
 import io.debezium.relational.TableId;
 import io.debezium.util.Strings;
 
@@ -470,9 +471,11 @@ public class VitessReplicationConnection implements ReplicationConnection {
    * as to the changes that are streamed, and it has to be a statement that VStream filters support.
    *
    * @throws DebeziumException if a select override is for a table in another keyspace than the one
-   *             of the connector, which also is what a misspelled keyspace looks like
+   *             of the connector, which also is what a misspelled keyspace looks like, or if the
+   *             list of overrides and the statement properties do not match
    */
   Map<String, String> getSnapshotSelectOverrides() {
+    checkSelectOverrideProperties();
     Map<String, String> selectOverrides = new LinkedHashMap<>();
     config.getSnapshotSelectOverridesByTable().forEach((dataCollectionId, statement) -> {
       TableId tableId = (TableId) dataCollectionId;
@@ -487,6 +490,46 @@ public class VitessReplicationConnection implements ReplicationConnection {
       selectOverrides.put(tableId.table(), statement);
     });
     return selectOverrides;
+  }
+
+  /**
+   * Reject a list of select overrides that does not match the statement properties.
+   *
+   * <p>
+   * Debezium ignores a table of the list that has no statement property under exactly the same
+   * name, with only a warning, and ignores a statement property for a table that is not in the
+   * list. A misspelled name on either side would then leave the table captured without its filter.
+   */
+  private void checkSelectOverrideProperties() {
+    String listProperty = RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE.name();
+    String statementPrefix = listProperty + ".";
+    List<String> listed = config.getConfig().getTrimmedStrings(RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE, ",");
+    if (listed == null) {
+      listed = List.of();
+    }
+
+    List<String> withoutStatement = listed.stream()
+            .filter(table -> Strings.isNullOrBlank(config.getConfig().getString(statementPrefix + table)))
+            .map(table -> statementPrefix + table)
+            .collect(Collectors.toList());
+    if (!withoutStatement.isEmpty()) {
+      throw new DebeziumException(String.format(
+              "%s lists tables that have no statement. Set these properties, with exactly these names, or remove the tables from the list: %s",
+              listProperty, withoutStatement));
+    }
+
+    List<String> listedTables = listed;
+    List<String> notListed = config.getConfig().asMap().keySet().stream()
+            .filter(property -> property.startsWith(statementPrefix))
+            .filter(property -> !listedTables.contains(property.substring(statementPrefix.length())))
+            .sorted()
+            .collect(Collectors.toList());
+    if (!notListed.isEmpty()) {
+      throw new DebeziumException(String.format(
+              "These snapshot select statement overrides are for tables that are not in %s, so they would be ignored. "
+                      + "Add the tables to the list, with exactly the same names, or remove the properties: %s",
+              listProperty, notListed));
+    }
   }
 
   private int getHeartbeatSeconds() {

@@ -225,4 +225,32 @@ internal class VitessReplicationConnectionTest {
     val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
     assertTrue("$otherCase.orders" in failure.message!!, failure.message)
   }
+
+  @Test fun snapshotSelectOverrides_rejectAnOverrideWithoutAStatement() {
+    // Debezium drops an override that has no statement property under exactly its name, with only
+    // a warning. Both tables would then be captured without their filters.
+    listOf(
+      // a misspelled table in the name of the statement property
+      connection(overrides to "$keyspace.orders", "$overrides.$keyspace.ordres" to "select * from orders where id > 10"),
+      // the statement property without the keyspace
+      connection(overrides to "$keyspace.orders", "$overrides.orders" to "select * from orders where id > 10"),
+      // the same with a table include list, which gives the table a rule without the filter
+      connection(
+        RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.orders",
+        overrides to "$keyspace.orders",
+        "$overrides.$keyspace.ordres" to "select * from orders where id > 10",
+      ),
+    ).forEach { connection ->
+      val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
+      assertTrue("$overrides.$keyspace.orders" in failure.message!!, failure.message)
+    }
+  }
+
+  @Test fun snapshotSelectOverrides_rejectAStatementThatIsNotListed() {
+    // Debezium ignores a statement property for a table that is not in the list, without a log.
+    val connection = connection("$overrides.$keyspace.orders" to "select * from orders where id > 10")
+
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
+    assertTrue("$overrides.$keyspace.orders" in failure.message!!, failure.message)
+  }
 }
