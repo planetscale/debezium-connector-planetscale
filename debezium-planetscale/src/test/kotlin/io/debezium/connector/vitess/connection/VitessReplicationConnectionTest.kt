@@ -253,4 +253,45 @@ internal class VitessReplicationConnectionTest {
     val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("orders"))) }
     assertTrue("$overrides.$keyspace.orders" in failure.message!!, failure.message)
   }
+
+  @Test fun snapshotSelectOverrides_ignoreAnEmptyList() {
+    // An empty property, from a config template for example, is not an override
+    listOf(
+      connection(overrides to ""),
+      connection(overrides to " "),
+      connection(RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.t1", overrides to ""),
+    ).forEach { connection ->
+      assertTrue(connection.snapshotSelectOverrides.isEmpty())
+    }
+    assertEquals(0, connection(overrides to "").buildFilter(Tables(listOf("t1"))).rulesCount)
+    assertEquals(
+      listOf(rule("t1", "select * from `t1`")),
+      connection(RelationalDatabaseConnectorConfig.TABLE_INCLUDE_LIST.name() to "$keyspace.t1", overrides to "")
+        .buildFilter(Tables(listOf("t1"))).build().rulesList,
+    )
+  }
+
+  @Test fun snapshotSelectOverrides_ignoreBlankEntriesInTheList() {
+    // Debezium skips the blank entry that a stray comma leaves in the list
+    listOf("$keyspace.t1, ", "$keyspace.t1,", ",$keyspace.t1").forEach { list ->
+      val connection = connection(overrides to list, "$overrides.$keyspace.t1" to "select * from t1 where id > 10")
+      assertEquals(mapOf("t1" to "select * from t1 where id > 10"), connection.snapshotSelectOverrides, list)
+    }
+
+    val connection = connection(
+      overrides to "$keyspace.t1,,$keyspace.t2",
+      "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
+      "$overrides.$keyspace.t2" to "select * from t2 where id > 20",
+    )
+    assertEquals(
+      mapOf("t1" to "select * from t1 where id > 10", "t2" to "select * from t2 where id > 20"),
+      connection.snapshotSelectOverrides,
+    )
+  }
+
+  @Test fun snapshotSelectOverrides_rejectAStatementWithAnEmptyList() {
+    // An empty list with a leftover statement property is still a mismatch
+    val connection = connection(overrides to "", "$overrides.$keyspace.t1" to "select * from t1 where id > 10")
+    assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
+  }
 }
