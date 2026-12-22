@@ -9,11 +9,16 @@ import binlogdata.Binlogdata
 import io.debezium.DebeziumException
 import io.debezium.config.Configuration
 import io.debezium.connector.vitess.VitessConnectorConfig
+import io.debezium.connector.vitess.VitessErrorHandler
 import io.debezium.relational.RelationalDatabaseConnectorConfig
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 internal class VitessReplicationConnectionTest {
@@ -293,5 +298,62 @@ internal class VitessReplicationConnectionTest {
     // An empty list with a leftover statement property is still a mismatch
     val connection = connection(overrides to "", "$overrides.$keyspace.t1" to "select * from t1 where id > 10")
     assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
+  }
+
+  @Test fun buildFilter_withOverrides_anEmptyTableListIsRetried() {
+    val connection = connection(
+      overrides to "$keyspace.t1",
+      "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
+    )
+
+    // The lookup of the tables also comes back empty during an outage of vtgate or the tablets,
+    // which the connector has to recover from. The error handler retries a gRPC failure that it
+    // finds among the causes.
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(emptyList())) }
+    val cause = assertIs<StatusRuntimeException>(failure.cause)
+    assertEquals(Status.Code.UNAVAILABLE, cause.status.code)
+    assertTrue(Retries().isRetried(failure))
+  }
+
+  @Test fun buildFilter_withOverrides_aMissingTableIsNotRetried() {
+    val connection = connection(
+      overrides to "$keyspace.t9",
+      "$overrides.$keyspace.t9" to "select * from t9 where id > 10",
+    )
+
+    // A mistake in the configuration does not go away by retrying
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
+    assertNull(failure.cause)
+    assertFalse(Retries().isRetried(failure))
+  }
+
+  /** Whether the error handler of the connector restarts the task after a failure. */
+  private inner class Retries :
+    VitessErrorHandler(VitessConnectorConfig(Configuration.create().with(VitessConnectorConfig.KEYSPACE, keyspace).build()), null, null) {
+    fun isRetried(failure: Throwable): Boolean = isRetriable(failure)
+  }
+
+  @Test fun snapshotSelectOverrides_rejectAStatementThatIsNotListedNextToAValidOverride() {
+    val connection = connection(
+      overrides to "$keyspace.t1",
+      "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
+      "$overrides.$keyspace.t2" to "select * from t2 where id > 20",
+    )
+
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1", "t2"))) }
+    assertTrue("$overrides.$keyspace.t2" in failure.message!!, failure.message)
+    assertFalse("$overrides.$keyspace.t1" in failure.message!!, failure.message)
+  }
+
+  @Test fun snapshotSelectOverrides_rejectATableThatIsListedWithAndWithoutItsKeyspace() {
+    val connection = connection(
+      overrides to "$keyspace.t1,t1",
+      "$overrides.$keyspace.t1" to "select * from t1 where id > 10",
+      "$overrides.t1" to "select * from t1 where id > 20",
+    )
+
+    // One of the two statements would replace the other
+    val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
+    assertTrue("more than one" in failure.message!!, failure.message)
   }
 }

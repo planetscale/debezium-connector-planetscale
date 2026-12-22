@@ -418,10 +418,13 @@ public class VitessReplicationConnection implements ReplicationConnection {
     if (existingTables.isEmpty()) {
       // The lookup of the tables returns an empty list when its query fails. Without rules no
       // filter is sent, and the tables would be streamed without their select overrides.
-      throw new DebeziumException(String.format(
+      // The lookup also fails during an outage of vtgate or of the tablets, which the connector
+      // recovers from by retrying. The cause makes the error handler retry this failure as well.
+      String message = String.format(
               "No tables were found in keyspace %s, so the snapshot select statement overrides for tables %s cannot be applied. "
                       + "Check that the keyspace has tables and that the connector can list them.",
-              config.getKeyspace(), selectOverrides.keySet()));
+              config.getKeyspace(), selectOverrides.keySet());
+      throw new DebeziumException(message, Status.UNAVAILABLE.withDescription(message).asRuntimeException());
     }
     List<String> missingTables = selectOverrides.keySet().stream()
             .filter(table -> !existingTables.contains(table))
@@ -456,7 +459,12 @@ public class VitessReplicationConnection implements ReplicationConnection {
                         + "Keyspace names are case sensitive. Fix or remove this override.",
                 tableId, config.getKeyspace()));
       }
-      selectOverrides.put(tableId.table(), statement);
+      if (selectOverrides.put(tableId.table(), statement) != null) {
+        throw new DebeziumException(String.format(
+                "There is more than one snapshot select statement override for table %s of keyspace %s, with and without the keyspace. "
+                        + "Keep one of them.",
+                tableId.table(), config.getKeyspace()));
+      }
     });
     return selectOverrides;
   }
