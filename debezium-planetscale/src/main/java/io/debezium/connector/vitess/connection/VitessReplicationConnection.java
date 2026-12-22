@@ -503,10 +503,10 @@ public class VitessReplicationConnection implements ReplicationConnection {
   private void checkSelectOverrideProperties() {
     String listProperty = RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE.name();
     String statementPrefix = listProperty + ".";
-    List<String> listed = config.getConfig().getTrimmedStrings(RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE, ",");
-    if (listed == null) {
-      listed = List.of();
-    }
+    List<String> configured = config.getConfig().getTrimmedStrings(RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE, ",");
+    // An empty property and a stray comma leave blank entries, which Debezium skips
+    List<String> listed = configured == null ? List.of()
+            : configured.stream().filter(table -> !table.isEmpty()).collect(Collectors.toList());
 
     List<String> withoutStatement = listed.stream()
             .filter(table -> Strings.isNullOrBlank(config.getConfig().getString(statementPrefix + table)))
@@ -518,10 +518,9 @@ public class VitessReplicationConnection implements ReplicationConnection {
               listProperty, withoutStatement));
     }
 
-    List<String> listedTables = listed;
     List<String> notListed = config.getConfig().asMap().keySet().stream()
             .filter(property -> property.startsWith(statementPrefix))
-            .filter(property -> !listedTables.contains(property.substring(statementPrefix.length())))
+            .filter(property -> !listed.contains(property.substring(statementPrefix.length())))
             .sorted()
             .collect(Collectors.toList());
     if (!notListed.isEmpty()) {
