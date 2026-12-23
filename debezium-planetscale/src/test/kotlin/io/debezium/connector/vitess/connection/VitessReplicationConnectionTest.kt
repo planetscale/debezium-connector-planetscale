@@ -401,6 +401,8 @@ internal class VitessReplicationConnectionTest {
       "select id, `from` from `t1`",
       "select id, `from` from t1 where `to` = 'x'",
       "select `to`, `from` from t1",
+      // a column with a name that ends in from is not the FROM of the statement either
+      "select id, valid_from from t1",
       "select *\n  from t1\n  where name = 'from x.y'",
     ).forEach { statement ->
       val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
