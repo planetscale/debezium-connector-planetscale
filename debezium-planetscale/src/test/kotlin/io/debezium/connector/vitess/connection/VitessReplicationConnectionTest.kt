@@ -395,12 +395,23 @@ internal class VitessReplicationConnectionTest {
     listOf(
       "select * from t1",
       "SELECT id, name FROM `t1` WHERE id > 10",
+      "select * from`t1`where id > 10",
       "select *\n  from t1\n  where name = 'from x.y'",
     ).forEach { statement ->
       val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
 
       val filter = connection.buildFilter(Tables(listOf("t1"))).build()
       assertEquals(listOf(rule("t1", statement), rule("/.*", "")), filter.rulesList, statement)
+    }
+  }
+
+  @Test fun buildFilter_rejectsAStatementWithoutAFrom() {
+    listOf("select * form t1 where id > 10", "select 1", "t1").forEach { statement ->
+      val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
+
+      // VStream cannot parse it, which it does not always report when the stream starts
+      val failure = assertFailsWith<DebeziumException>(statement) { connection.buildFilter(Tables(listOf("t1"))) }
+      assertTrue("has no FROM" in failure.message!!, failure.message)
     }
   }
 }
