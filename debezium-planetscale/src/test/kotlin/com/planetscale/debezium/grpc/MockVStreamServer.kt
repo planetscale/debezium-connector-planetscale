@@ -27,6 +27,10 @@ class MockVStreamServer(
   val receivedRequests: CopyOnWriteArrayList<Vtgate.VStreamRequest> = CopyOnWriteArrayList()
   val receivedMetadata: CopyOnWriteArrayList<Metadata> = CopyOnWriteArrayList()
 
+  /** What the server answers to an `Execute` call, such as the lookup of the tables of a keyspace. */
+  @Volatile
+  var executeResponse: Vtgate.ExecuteResponse = Vtgate.ExecuteResponse.getDefaultInstance()
+
   private val responseQueue: ConcurrentLinkedQueue<QueuedAction> = ConcurrentLinkedQueue()
 
   private val metadataInterceptor = object : ServerInterceptor {
@@ -68,7 +72,7 @@ class MockVStreamServer(
       request: Vtgate.ExecuteRequest,
       responseObserver: StreamObserver<Vtgate.ExecuteResponse>,
     ) {
-      responseObserver.onNext(Vtgate.ExecuteResponse.getDefaultInstance())
+      responseObserver.onNext(executeResponse)
       responseObserver.onCompleted()
     }
   }
