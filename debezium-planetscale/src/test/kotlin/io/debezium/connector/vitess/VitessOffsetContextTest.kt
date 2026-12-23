@@ -22,12 +22,17 @@ internal class VitessOffsetContextTest {
 
   @BeforeTest
   fun setUp() {
+    loader = loader("initial_only")
+    offsetContext = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson))
+  }
+
+  private fun loader(snapshotMode: String): VitessOffsetContext.Loader {
     val config = Configuration.create()
       .with("vitess.keyspace", "test_ks")
       .with("topic.prefix", "test")
+      .with("snapshot.mode", snapshotMode)
       .build()
-    loader = VitessOffsetContext.Loader(VitessConnectorConfig(config))
-    offsetContext = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson))
+    return VitessOffsetContext.Loader(VitessConnectorConfig(config))
   }
 
   private fun load(offset: Map<String, Any>): VitessOffsetContext = loader.load(offset) as VitessOffsetContext
@@ -36,6 +41,8 @@ internal class VitessOffsetContextTest {
   fun `snapshot completion is not stored without a snapshot`() {
     assertFalse(offsetContext.isSnapshotRunning)
     assertFalse(offsetContext.isSnapshotCompleted)
+    // the offset of another snapshot mode is not one of a snapshot that was interrupted
+    assertFalse(offsetContext.isSnapshotInterrupted)
     assertFalse(offsetContext.offset.containsKey(VitessOffsetContext.SNAPSHOT_COMPLETED_KEY))
   }
 
@@ -59,9 +66,35 @@ internal class VitessOffsetContextTest {
   fun `snapshot completion is loaded from the offset`() {
     val completed = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to true))
     assertTrue(completed.isSnapshotCompleted)
+    assertFalse(completed.isSnapshotInterrupted)
     assertFalse(completed.isSnapshotRunning)
 
     val notCompleted = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to false))
     assertFalse(notCompleted.isSnapshotCompleted)
+    assertTrue(notCompleted.isSnapshotInterrupted)
+
+    // an offset that went through a converter that stores strings
+    val asString = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to "false"))
+    assertFalse(asString.isSnapshotCompleted)
+    assertTrue(asString.isSnapshotInterrupted)
+  }
+
+  @Test
+  fun `offset of an interrupted snapshot keeps the key before the snapshot is started again`() {
+    // Debezium can store the offset that was loaded before the snapshot is started again, with a
+    // notification for example. Without the key, that offset is one that has nothing to copy.
+    val interrupted = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to false))
+
+    assertFalse(interrupted.isSnapshotRunning)
+    assertEquals(false, interrupted.offset[VitessOffsetContext.SNAPSHOT_COMPLETED_KEY])
+  }
+
+  @Test
+  fun `the other snapshot modes do not keep the key of an interrupted snapshot`() {
+    val offset = mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to false)
+    val interrupted = loader("initial").load(offset) as VitessOffsetContext
+
+    assertFalse(interrupted.isSnapshotInterrupted)
+    assertFalse(interrupted.offset.containsKey(VitessOffsetContext.SNAPSHOT_COMPLETED_KEY))
   }
 }

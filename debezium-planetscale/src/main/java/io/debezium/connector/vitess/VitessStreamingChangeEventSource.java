@@ -5,6 +5,8 @@
  */
 package io.debezium.connector.vitess;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +28,7 @@ import io.debezium.pipeline.monitor.OffsetActivityMonitor;
 import io.debezium.pipeline.monitor.OffsetActivityMonitorService;
 import io.debezium.pipeline.source.spi.StreamingChangeEventSource;
 import io.debezium.relational.TableId;
+import io.debezium.relational.Tables;
 import io.debezium.schema.SchemaChangeEvent;
 import io.debezium.util.Clock;
 import io.debezium.util.DelayStrategy;
@@ -44,6 +47,7 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
     private final VitessDatabaseSchema schema;
     private final VitessConnectorConfig connectorConfig;
     private final ReplicationConnection replicationConnection;
+    private final Tables.TableFilter tableFilter;
     private final DelayStrategy pauseNoMessage;
     private final OffsetActivityMonitorService offsetActivityMonitorService;
     private OffsetActivityMonitor<VitessPartition, VitessOffsetContext> offsetActivityMonitor;
@@ -61,6 +65,7 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
         this.schema = schema;
         this.connectorConfig = connectorConfig;
         this.replicationConnection = replicationConnection;
+        this.tableFilter = new Filters(connectorConfig).tableFilter();
         this.pauseNoMessage = DelayStrategy.constant(connectorConfig.getPollInterval());
         this.offsetActivityMonitorService = OffsetActivityMonitorService.lookup(connectorConfig.getServiceRegistry());
 
@@ -70,15 +75,31 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
     @Override
     public void execute(ChangeEventSourceContext context, VitessPartition partition, VitessOffsetContext offsetContext) {
         final boolean snapshotOnly = !connectorConfig.getSnapshotMode().shouldStream();
+        if (snapshotOnly && connectorConfig.offsetStoragePerTask()) {
+            // A new generation of tasks starts from the VGTID of the previous one, without its offset.
+            // That VGTID alone does not tell a snapshot that has completed from one that has not.
+            errorHandler.setProducerThrowable(new DebeziumException(String.format(
+                    "snapshot.mode=%s is not supported with %s", connectorConfig.getSnapshotMode().getValue(),
+                    VitessConnectorConfig.OFFSET_STORAGE_PER_TASK.name())));
+            return;
+        }
         if (offsetContext == null) {
             offsetContext = VitessOffsetContext.initialContext(connectorConfig, clock);
         }
-        else if (snapshotOnly && (offsetContext.isSnapshotCompleted() || !offsetContext.getRestartVgtid().willTriggerVStreamCopy())) {
-            // Either the stored offset says that the snapshot has completed, or it has a position and
-            // no table left to copy.
-            LOGGER.info("The snapshot has already completed and snapshot.mode is {}, not consuming the VStream",
-                    connectorConfig.getSnapshotMode().getValue());
-            return;
+        else if (snapshotOnly) {
+            if (offsetContext.isSnapshotCompleted()) {
+                LOGGER.info("The snapshot has already completed and snapshot.mode is {}, not consuming the VStream",
+                        connectorConfig.getSnapshotMode().getValue());
+                return;
+            }
+            if (!offsetContext.isSnapshotInterrupted() && !offsetContext.getRestartVgtid().willTriggerVStreamCopy()) {
+                // An offset of another snapshot mode, which has a position for every shard
+                LOGGER.info("The stored offset has nothing to copy and snapshot.mode is {}, not consuming the VStream",
+                        connectorConfig.getSnapshotMode().getValue());
+                return;
+            }
+            // Also for the offset of another snapshot mode that was stored in the middle of a copy
+            resumeInterruptedSnapshot(offsetContext);
         }
         final SnapshotReceiver<VitessPartition> snapshotReceiver = snapshotOnly ? dispatcher.getSnapshotChangeEventReceiver() : null;
         if (snapshotOnly) {
@@ -122,6 +143,42 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
         }
     }
 
+    /**
+     * Prepare the offset of a snapshot or a copy that stopped before it had completed, so that
+     * VStream copies what is left.
+     *
+     * <p>
+     * VStream resumes the copy of a shard from the primary keys of the table that it was copying.
+     * A shard that has a position but no such table is one that VStream does not copy any further:
+     * it only streams it, and it does not report the completion of its copy. That is the state of
+     * a shard whose copy has completed, but also of a shard between two of its tables, since a
+     * table is removed from the VGTID when its copy is done and the next one is only added with its
+     * first rows. The two cannot be told apart, so such a shard is copied again from the start.
+     * That emits rows that were already emitted, and loses none.
+     */
+    private void resumeInterruptedSnapshot(VitessOffsetContext offsetContext) {
+        Vgtid restartVgtid = offsetContext.getRestartVgtid();
+        List<String> shardsToCopyAgain = new ArrayList<>();
+        List<Vgtid.ShardGtid> shardGtids = new ArrayList<>();
+        for (Vgtid.ShardGtid shardGtid : restartVgtid.getShardGtids()) {
+            if (!shardGtid.getGtid().equals(Vgtid.EMPTY_GTID) && shardGtid.getTableLastPrimaryKeys().isEmpty()) {
+                shardsToCopyAgain.add(shardGtid.getShard());
+                shardGtids.add(new Vgtid.ShardGtid(shardGtid.getKeyspace(), shardGtid.getShard(), Vgtid.EMPTY_GTID));
+            }
+            else {
+                shardGtids.add(shardGtid);
+            }
+        }
+        if (shardsToCopyAgain.isEmpty()) {
+            LOGGER.info("Resuming the snapshot that was interrupted");
+            return;
+        }
+        LOGGER.warn("The copy was interrupted while the offset had no table that was being copied for shards {}. "
+                + "The tables of these shards are copied again from the start, so rows that were already captured are captured again.",
+                shardsToCopyAgain);
+        offsetContext.resetVgtid(Vgtid.of(shardGtids), null);
+    }
+
     @Override
     public Optional<OffsetActivityMonitor<VitessPartition, VitessOffsetContext>> getOffsetActivityMonitor() {
         if (offsetActivityMonitor == null) {
@@ -138,6 +195,12 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
             // thread before streaming is started, so it is safely published by the thread start
             offsetActivityMonitorService.pulse(partition, offsetContext);
 
+            // The snapshot receiver holds back the last row, which has the offset to resume the copy
+            // from. Any other event would be sent ahead of that row, with an offset that is past it,
+            // and a restart from that offset would skip the row. So while the snapshot is running,
+            // only rows are sent: no transaction metadata, heartbeats and schema changes.
+            final boolean onlyRows = snapshotReceiver != null && offsetContext.isSnapshotRunning();
+
             if (message.isTransactionalMessage()) {
                 // Tx BEGIN/COMMIT event
                 if (message.getOperation() == ReplicationMessage.Operation.BEGIN) {
@@ -145,8 +208,10 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
                     // to set currentVgtid to newVgtid and restartVgtid to the previous transaction VGTID
                     offsetContext.rotateVgtid(newVgtid, message.getCommitTime());
                     // send to transaction topic
-                    VitessTransactionInfo transactionInfo = new VitessTransactionInfo(message.getTransactionId(), message.getShard());
-                    dispatcher.dispatchTransactionStartedEvent(partition, transactionInfo, offsetContext, message.getCommitTime());
+                    if (!onlyRows) {
+                        VitessTransactionInfo transactionInfo = new VitessTransactionInfo(message.getTransactionId(), message.getShard());
+                        dispatcher.dispatchTransactionStartedEvent(partition, transactionInfo, offsetContext, message.getCommitTime());
+                    }
                 }
                 else {
                     // When COMMIT event is received, all events have been processed except for this COMMIT event
@@ -156,10 +221,12 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
                     // If transaction metadata is disabled, then the offset will not be updated until a message of the next
                     // transaction is sent (next transaction's restartVgtid = this transaction's currentVgtid)
                     offsetContext.resetVgtid(newVgtid, message.getCommitTime());
-                    // send to transaction topic
-                    dispatcher.dispatchTransactionCommittedEvent(partition, offsetContext, message.getCommitTime());
-                    // Send a heartbeat event if time has elapsed
-                    dispatcher.dispatchHeartbeatEvent(partition, offsetContext);
+                    if (!onlyRows) {
+                        // send to transaction topic
+                        dispatcher.dispatchTransactionCommittedEvent(partition, offsetContext, message.getCommitTime());
+                        // Send a heartbeat event if time has elapsed
+                        dispatcher.dispatchHeartbeatEvent(partition, offsetContext);
+                    }
                 }
             }
             else if (message.getOperation() == ReplicationMessage.Operation.OTHER) {
@@ -170,7 +237,7 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
                 offsetContext.setShard(message.getShard());
 
                 // DDLs events are only published if the schema change history is enabled, so we should skip parsing DDL events if it's disabled
-                if (connectorConfig.isSchemaChangesHistoryEnabled()) {
+                if (connectorConfig.isSchemaChangesHistoryEnabled() && !onlyRows) {
                     DdlMetadataExtractor metadataExtractor = new DdlMetadataExtractor(message);
                     TableId tableId = VitessDatabaseSchema.parse(metadataExtractor.getTable());
                     offsetContext.event(tableId, message.getCommitTime());
@@ -196,7 +263,9 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
                 }
             }
             else if (message.getOperation().equals(ReplicationMessage.Operation.HEARTBEAT)) {
-                dispatcher.dispatchHeartbeatEvent(partition, offsetContext);
+                if (!onlyRows) {
+                    dispatcher.dispatchHeartbeatEvent(partition, offsetContext);
+                }
             }
             else {
                 // DML event
@@ -205,7 +274,13 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
 
                 offsetContext.event(tableId, message.getCommitTime());
                 offsetContext.setShard(message.getShard());
-                if (snapshotReceiver != null && offsetContext.isSnapshotRunning()) {
+                if (onlyRows) {
+                    if (!tableFilter.isIncluded(tableId)) {
+                        // Unlike dispatchDataChangeEvent, dispatchSnapshotEvent does not apply the table
+                        // filter. VStream also sends the rows of the tables of table.exclude.list.
+                        LOGGER.trace("Skipping the row of table {}, which is not captured", tableId);
+                        return;
+                    }
                     // All the changes go through the snapshot receiver to keep them in order
                     dispatcher.dispatchSnapshotEvent(
                             partition,

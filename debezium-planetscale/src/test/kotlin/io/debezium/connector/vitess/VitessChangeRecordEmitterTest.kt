@@ -31,6 +31,8 @@ internal class VitessChangeRecordEmitterTest {
     .build()
   private val config = VitessConnectorConfig(rawConfig)
 
+  // The cast is unchecked because create() returns a strategy for any type of data collection. The
+  // default strategy names the topics of tables, as TableId, which is what the schema asks for.
   @Suppress("UNCHECKED_CAST")
   private val schema = VitessDatabaseSchema(
     config,

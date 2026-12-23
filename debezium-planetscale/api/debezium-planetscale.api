@@ -163,6 +163,7 @@ public class io/debezium/connector/vitess/VitessOffsetContext : io/debezium/pipe
 	public static fun initialContext (Lio/debezium/connector/vitess/VitessConnectorConfig;Lio/debezium/util/Clock;)Lio/debezium/connector/vitess/VitessOffsetContext;
 	public fun isInitialSnapshotRunning ()Z
 	public fun isSnapshotCompleted ()Z
+	public fun isSnapshotInterrupted ()Z
 	public fun isSnapshotRunning ()Z
 	public fun markSnapshotRecord (Lio/debezium/connector/SnapshotRecord;)V
 	public fun postSnapshotCompletion ()V

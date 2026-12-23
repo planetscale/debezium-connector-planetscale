@@ -41,6 +41,7 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
     private final TransactionContext transactionContext;
     private boolean snapshotRunning;
     private boolean snapshotCompleted;
+    private boolean snapshotInterrupted;
 
     public VitessOffsetContext(
                                VitessConnectorConfig connectorConfig,
@@ -107,7 +108,9 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
         if (sourceInfo.getRestartVgtid() != null) {
             result.put(SourceInfo.VGTID_KEY, sourceInfo.getRestartVgtid().toString());
         }
-        if (snapshotRunning || snapshotCompleted) {
+        // An offset that was loaded from an interrupted snapshot can be stored again before the
+        // snapshot is started again, with a notification for example. It has to keep the key.
+        if (snapshotRunning || snapshotCompleted || snapshotInterrupted) {
             result.put(SNAPSHOT_COMPLETED_KEY, snapshotCompleted);
         }
         // put OFFSET_TRANSACTION_ID
@@ -136,6 +139,16 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
      */
     public boolean isSnapshotCompleted() {
         return snapshotCompleted;
+    }
+
+    /**
+     * Whether this offset was stored while the snapshot of a connector that only takes a snapshot
+     * was still running: the snapshot was started, and stopped before it had completed. Only for a
+     * connector that still only takes a snapshot, so that the other snapshot modes do not store the
+     * key.
+     */
+    public boolean isSnapshotInterrupted() {
+        return snapshotInterrupted;
     }
 
     @Override
@@ -209,6 +222,9 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
                     transactionContext);
             Object snapshotCompleted = offset.get(SNAPSHOT_COMPLETED_KEY);
             offsetContext.snapshotCompleted = Boolean.TRUE.equals(snapshotCompleted) || "true".equals(snapshotCompleted);
+            // The key is only stored by a connector that only takes a snapshot
+            offsetContext.snapshotInterrupted = snapshotCompleted != null && !offsetContext.snapshotCompleted
+                    && !connectorConfig.getSnapshotMode().shouldStream();
             return offsetContext;
         }
     }
