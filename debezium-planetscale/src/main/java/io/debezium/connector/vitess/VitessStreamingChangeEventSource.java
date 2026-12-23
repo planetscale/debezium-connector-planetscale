@@ -92,15 +92,14 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
                         connectorConfig.getSnapshotMode().getValue());
                 return;
             }
-            if (offsetContext.isSnapshotInterrupted()) {
-                resumeInterruptedSnapshot(offsetContext);
-            }
-            else if (!offsetContext.getRestartVgtid().willTriggerVStreamCopy()) {
+            if (!offsetContext.isSnapshotInterrupted() && !offsetContext.getRestartVgtid().willTriggerVStreamCopy()) {
                 // An offset of another snapshot mode, which has a position for every shard
                 LOGGER.info("The stored offset has nothing to copy and snapshot.mode is {}, not consuming the VStream",
                         connectorConfig.getSnapshotMode().getValue());
                 return;
             }
+            // Also for the offset of another snapshot mode that was stored in the middle of a copy
+            resumeInterruptedSnapshot(offsetContext);
         }
         final SnapshotReceiver<VitessPartition> snapshotReceiver = snapshotOnly ? dispatcher.getSnapshotChangeEventReceiver() : null;
         if (snapshotOnly) {
@@ -145,8 +144,8 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
     }
 
     /**
-     * Prepare the offset of a snapshot that stopped before it had completed, so that VStream copies
-     * what is left.
+     * Prepare the offset of a snapshot or a copy that stopped before it had completed, so that
+     * VStream copies what is left.
      *
      * <p>
      * VStream resumes the copy of a shard from the primary keys of the table that it was copying.
@@ -174,7 +173,7 @@ public class VitessStreamingChangeEventSource implements StreamingChangeEventSou
             LOGGER.info("Resuming the snapshot that was interrupted");
             return;
         }
-        LOGGER.warn("The snapshot was interrupted while the offset had no table that was being copied for shards {}. "
+        LOGGER.warn("The copy was interrupted while the offset had no table that was being copied for shards {}. "
                 + "The tables of these shards are copied again from the start, so rows that were already captured are captured again.",
                 shardsToCopyAgain);
         offsetContext.resetVgtid(Vgtid.of(shardGtids), null);

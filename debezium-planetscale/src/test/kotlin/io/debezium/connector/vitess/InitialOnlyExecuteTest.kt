@@ -327,16 +327,32 @@ class InitialOnlyExecuteTest {
   }
 
   @Test
+  fun `offset of another snapshot mode that was stored in the middle of a copy is resumed in the same way`() {
+    // snapshot.mode=initial does not store whether its snapshot has completed
+    val stored = vgtid(shardGtid("-80", "MySQL56/abc:1-10"), shardGtid("80-", "MySQL56/def:1-20", copying = "t1"))
+
+    val run = execute(offset = offset(stored, snapshotCompleted = null))
+
+    assertNull(run.error)
+    assertEquals(listOf("-80=+0", "80-=MySQL56/def:1-20+1"), run.requestedVgtid)
+  }
+
+  @Test
   fun `sends nothing ahead of the row that is held back`() {
     // The last row is held back until the next one, and has the offset to resume from. A record
     // that is sent in the meantime would store an offset that is past the row that is held back.
     mockServer.enqueueEvents(*row("t1", "1", "MySQL56/abc:1-10"))
     mockServer.enqueueEvents(VStreamEvents.heartbeat())
-    mockServer.enqueueEvents(*row("t1", "2", "MySQL56/abc:1-10"))
+    mockServer.enqueueEvents(vgtid(shardGtid("0", "MySQL56/abc:1-11", copying = "t1")), VStreamEvents.ddl("alter table t1 add column c int"))
+    mockServer.enqueueEvents(*row("t1", "2", "MySQL56/abc:1-11"))
     mockServer.enqueueEvents(VStreamEvents.heartbeat())
 
     val run = execute(
-      properties = mapOf("provide.transaction.metadata" to "true", "heartbeat.interval.ms" to "1"),
+      properties = mapOf(
+        "provide.transaction.metadata" to "true",
+        "heartbeat.interval.ms" to "1",
+        "include.schema.changes" to "true",
+      ),
       done = { it.isNotEmpty() },
     )
 
