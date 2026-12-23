@@ -7,14 +7,7 @@ import com.planetscale.debezium.mtls.TlsUtils
 import io.debezium.config.Configuration
 import io.debezium.connector.vitess.Vgtid
 import io.debezium.connector.vitess.VitessConnectorConfig
-import io.debezium.connector.vitess.VitessDatabaseSchema
-import io.debezium.connector.vitess.VitessTaskContext
 import io.debezium.connector.vitess.connection.VitessReplicationConnection
-import io.debezium.relational.CustomConverterRegistry
-import io.debezium.relational.TableId
-import io.debezium.schema.DefaultTopicNamingStrategy
-import io.debezium.schema.SchemaNameAdjuster
-import io.debezium.spi.topic.TopicNamingStrategy
 import io.vitess.proto.Query
 import io.vitess.proto.Vtgate
 import java.nio.file.Files
@@ -76,18 +69,10 @@ class VStreamFilterRequestTest {
       .with(TlsUtils.TLS_TRUST_FILE, certs.trustStore.toAbsolutePath().toString())
       .with(TlsUtils.TLS_CREDENTIAL_PASSWORD, certs.password)
     settings.forEach { (key, value) -> builder.with(key, value) }
-    val rawConfig = builder.build()
-    val config = VitessConnectorConfig(rawConfig)
-    @Suppress("UNCHECKED_CAST")
-    val schema = VitessDatabaseSchema(
-      config,
-      SchemaNameAdjuster.create(),
-      DefaultTopicNamingStrategy.create(config) as TopicNamingStrategy<TableId>,
-      CustomConverterRegistry(emptyList()),
-      VitessTaskContext(rawConfig, config),
-    )
+    val config = VitessConnectorConfig(builder.build())
     val error = AtomicReference<Throwable>()
-    val connection = VitessReplicationConnection(config, schema)
+    // no schema: the mock vtgate sends no rows that would need one
+    val connection = VitessReplicationConnection(config, null)
     try {
       val vgtid = VitessReplicationConnection.buildVgtid(KEYSPACE, listOf("0"), listOf(Vgtid.EMPTY_GTID))
       connection.startStreaming(vgtid, { _, _ -> }, error)
@@ -95,10 +80,12 @@ class VStreamFilterRequestTest {
       while (mockServer.receivedRequests.isEmpty() && error.get() == null && System.nanoTime() < deadline) {
         Thread.sleep(20)
       }
+      // Before the connection is closed: the mock records the request before it completes the
+      // call, and closing the connection cancels a call that is still open, which sets the error.
+      assertNull(error.get(), "the stream failed before vtgate received a request")
     } finally {
       connection.close()
     }
-    assertNull(error.get(), "the stream failed before vtgate received a request")
     return mockServer.receivedRequests.single()
   }
 

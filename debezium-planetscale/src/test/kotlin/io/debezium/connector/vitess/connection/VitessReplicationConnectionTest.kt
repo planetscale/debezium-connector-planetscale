@@ -356,4 +356,51 @@ internal class VitessReplicationConnectionTest {
     val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
     assertTrue("more than one" in failure.message!!, failure.message)
   }
+
+  @Test fun snapshotSelectOverrides_rejectAnEmptyStatement() {
+    listOf("", " ").forEach { statement ->
+      val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
+
+      // An empty statement would be sent as a rule without a filter
+      val failure = assertFailsWith<DebeziumException> { connection.buildFilter(Tables(listOf("t1"))) }
+      assertTrue("$overrides.$keyspace.t1" in failure.message!!, failure.message)
+    }
+  }
+
+  @Test fun buildFilter_rejectsAStatementThatSelectsFromATableWithAKeyspace() {
+    // The way the Debezium documentation writes these statements, which VStream does not accept
+    listOf(
+      "select * from $keyspace.t1 where id > 10",
+      "SELECT * FROM `$keyspace`.`t1` WHERE id > 10",
+      "select * from $keyspace . t1",
+    ).forEach { statement ->
+      val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
+
+      val failure = assertFailsWith<DebeziumException>(statement) { connection.buildFilter(Tables(listOf("t1"))) }
+      assertTrue("without the keyspace" in failure.message!!, failure.message)
+    }
+  }
+
+  @Test fun buildFilter_rejectsAStatementThatSelectsFromAnotherTable() {
+    listOf("select * from t2 where id > 10", "select * from T1 where id > 10").forEach { statement ->
+      val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
+
+      // While it copies, VStream would send the rows of the other table as rows of t1
+      val failure = assertFailsWith<DebeziumException>(statement) { connection.buildFilter(Tables(listOf("t1", "t2"))) }
+      assertTrue("It has to select from t1" in failure.message!!, failure.message)
+    }
+  }
+
+  @Test fun buildFilter_acceptsAStatementThatSelectsFromItsTable() {
+    listOf(
+      "select * from t1",
+      "SELECT id, name FROM `t1` WHERE id > 10",
+      "select *\n  from t1\n  where name = 'from x.y'",
+    ).forEach { statement ->
+      val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
+
+      val filter = connection.buildFilter(Tables(listOf("t1"))).build()
+      assertEquals(listOf(rule("t1", statement), rule("/.*", "")), filter.rulesList, statement)
+    }
+  }
 }
