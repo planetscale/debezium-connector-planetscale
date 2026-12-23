@@ -396,6 +396,11 @@ internal class VitessReplicationConnectionTest {
       "select * from t1",
       "SELECT id, name FROM `t1` WHERE id > 10",
       "select * from`t1`where id > 10",
+      // a column that is named from has to be quoted, and is not the FROM of the statement
+      "select id, `from`, `to` from t1",
+      "select id, `from` from `t1`",
+      "select id, `from` from t1 where `to` = 'x'",
+      "select `to`, `from` from t1",
       "select *\n  from t1\n  where name = 'from x.y'",
     ).forEach { statement ->
       val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
@@ -406,7 +411,8 @@ internal class VitessReplicationConnectionTest {
   }
 
   @Test fun buildFilter_rejectsAStatementWithoutAFrom() {
-    listOf("select * form t1 where id > 10", "select 1", "t1").forEach { statement ->
+    // The last one has no space before its FROM, which is then taken for a quoted column
+    listOf("select * form t1 where id > 10", "select 1", "t1", "select `id`from t1").forEach { statement ->
       val connection = connection(overrides to "$keyspace.t1", "$overrides.$keyspace.t1" to statement)
 
       // VStream cannot parse it, which it does not always report when the stream starts
