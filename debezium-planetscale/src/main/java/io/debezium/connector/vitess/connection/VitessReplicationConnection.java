@@ -10,6 +10,8 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.planetscale.debezium.mtls.TlsUtils;
@@ -434,6 +436,44 @@ public class VitessReplicationConnection implements ReplicationConnection {
               "The snapshot select statement overrides are for tables that are not in keyspace %s: %s. "
                       + "Table names are case sensitive. Fix or remove these overrides.",
               config.getKeyspace(), missingTables));
+    }
+    selectOverrides.forEach(this::checkSelectOverrideStatement);
+  }
+
+  /** The table that a select statement reads from, with a dot after it if that table is qualified. */
+  private static final Pattern SELECT_FROM = Pattern.compile("\\bfrom\\s+(`(?:[^`]|``)+`|[^\\s`.,;()]+)(\\s*\\.)?", Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Reject a select override that does not read from its own table.
+   *
+   * <p>
+   * VStream does not report every statement that it cannot use when the stream starts. While it
+   * copies, vtgate retries the failure by itself and goes on without copying that table and the
+   * tables after it, and the failure only arrives at the first change to the table. A table with
+   * its keyspace is the way the Debezium documentation writes these statements, and VStream does
+   * not accept it, so that mistake and a statement for another table are caught here. The other
+   * things that VStream does not accept, in the {@code WHERE} clause, need a SQL parser to check.
+   */
+  private void checkSelectOverrideStatement(String table, String statement) {
+    Matcher from = SELECT_FROM.matcher(statement);
+    if (!from.find()) {
+      return;
+    }
+    String name = from.group(1);
+    if (name.startsWith("`")) {
+      name = name.substring(1, name.length() - 1).replace("``", "`");
+    }
+    if (from.group(2) != null) {
+      throw new DebeziumException(String.format(
+              "The snapshot select statement override for table %s selects from a table with a keyspace or database, "
+                      + "which VStream does not support. Select from %s without the keyspace: %s",
+              table, table, statement));
+    }
+    if (!name.equals(table)) {
+      throw new DebeziumException(String.format(
+              "The snapshot select statement override for table %s selects from table %s. "
+                      + "It has to select from %s, and table names are case sensitive: %s",
+              table, name, table, statement));
     }
   }
 
