@@ -472,7 +472,7 @@ public class VitessReplicationConnection implements ReplicationConnection {
   }
 
   /** The table that a select statement reads from, with a dot after it if that table is qualified. */
-  private static final Pattern SELECT_FROM = Pattern.compile("\\bfrom\\s+(`(?:[^`]|``)+`|[^\\s`.,;()]+)(\\s*\\.)?", Pattern.CASE_INSENSITIVE);
+  private static final Pattern SELECT_FROM = Pattern.compile("\\bfrom(?:\\s*(`(?:[^`]|``)+`)|\\s+([^\\s`.,;()]+))(\\s*\\.)?", Pattern.CASE_INSENSITIVE);
 
   /**
    * Reject a select override that does not read from its own table.
@@ -488,13 +488,17 @@ public class VitessReplicationConnection implements ReplicationConnection {
   private void checkSelectOverrideStatement(String table, String statement) {
     Matcher from = SELECT_FROM.matcher(statement);
     if (!from.find()) {
-      return;
+      // A misspelled FROM, for example, which VStream cannot parse
+      throw new DebeziumException(String.format(
+              "The snapshot select statement override for table %s has no FROM. It has to select from %s: %s",
+              table, table, statement));
     }
-    String name = from.group(1);
-    if (name.startsWith("`")) {
-      name = name.substring(1, name.length() - 1).replace("``", "`");
+    String name = from.group(2);
+    if (name == null) {
+      String quoted = from.group(1);
+      name = quoted.substring(1, quoted.length() - 1).replace("``", "`");
     }
-    if (from.group(2) != null) {
+    if (from.group(3) != null) {
       throw new DebeziumException(String.format(
               "The snapshot select statement override for table %s selects from a table with a keyspace or database, "
                       + "which VStream does not support. Select from %s without the keyspace: %s",
