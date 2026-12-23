@@ -57,7 +57,7 @@ jobs:
           distribution: ${{ vars.JAVA_TOOLCHAIN_VENDOR || 'graalvm-community' }}
 
       - name: "Setup: Gradle"
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v4
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v4
         with:
           # MIT-licensed provider; the default ("enhanced") loads the proprietary gradle-actions-caching.
           cache-provider: basic
@@ -105,7 +105,7 @@ jobs:
       # action-gh-release does that since v2.5.0; v2.2.2 published first and the asset upload
       # failed with "Cannot upload assets to an immutable release" (v3.2.7.Final-r1).
       - name: "Release: Create"
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ inputs.tag }}
           # The tag is created from the commit this workflow ran for. Without this the action

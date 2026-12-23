@@ -136,7 +136,7 @@ jobs:
           java-version: ${{ vars.JAVA_TOOLCHAIN_VERSION || '25' }}
           distribution: ${{ vars.JAVA_TOOLCHAIN_VENDOR || 'graalvm-community' }}
       - name: "Setup: Gradle"
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v4
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v4
         with:
           # MIT-licensed provider; the default ("enhanced") loads the proprietary gradle-actions-caching.
           cache-provider: basic
@@ -145,7 +145,7 @@ jobs:
           cache-read-only: ${{ inputs.cache_read_only || 'true' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: "Check: Gradle Wrapper"
-        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v4
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v4
       - name: "Outputs: Short SHA"
         id: vars
         run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
