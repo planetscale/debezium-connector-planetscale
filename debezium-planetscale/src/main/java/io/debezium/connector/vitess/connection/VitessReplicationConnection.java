@@ -9,6 +9,9 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.planetscale.debezium.mtls.TlsUtils;
@@ -26,6 +29,7 @@ import io.debezium.connector.vitess.VitessConnectorConfig;
 import io.debezium.connector.vitess.VitessDatabaseSchema;
 import io.debezium.connector.vitess.VitessMetadata;
 import io.debezium.connector.vitess.pipeline.txmetadata.ShardEpochMap;
+import io.debezium.relational.RelationalDatabaseConnectorConfig;
 import io.debezium.relational.TableId;
 import io.debezium.util.Strings;
 
@@ -342,12 +346,7 @@ public class VitessReplicationConnection implements ReplicationConnection {
     Vtgate.VStreamFlags vStreamFlags = vStreamFlagsBuilder.build();
 
     // Add filtering for whitelist tables and snapshot select statement overrides
-    Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
-    Map<String, String> selectOverrides = getSnapshotSelectOverrides();
-    if (!Strings.isNullOrEmpty(config.tableIncludeList()) || !selectOverrides.isEmpty()) {
-      final List<String> allTables = new VitessMetadata(config).getTables();
-      filterBuilder = buildFilter(allTables, selectOverrides);
-    }
+    Binlogdata.Filter.Builder filterBuilder = buildFilter(() -> new VitessMetadata(config).getTables());
     // Providing a vgtid MySQL56/19eb2657-abc2-11ea-8ffc-0242ac11000a:1-61 here will make VStream to
     // start receiving row-changes from MySQL56/19eb2657-abc2-11ea-8ffc-0242ac11000a:1-62
     Vtgate.VStreamRequest.Builder vstreamBuilder = Vtgate.VStreamRequest.newBuilder()
@@ -365,19 +364,58 @@ public class VitessReplicationConnection implements ReplicationConnection {
     LOGGER.info("Started VStream {}", request);
   }
 
+  /** Matches every table. This is the rule that vtgate uses when a VStream is started without a filter. */
+  static final String MATCH_ALL_TABLES = "/.*";
+
   /**
    * Build the VStream filter. A filter with rules restricts the VStream to the tables that match a
-   * rule, so as soon as a single rule is needed there is one rule for every table that has to be
-   * streamed: the tables of the table include list if there is one, all the tables otherwise.
+   * rule, and VStream uses the first rule that matches a table, both for the rows that it copies
+   * and for the changes that it streams.
    *
-   * @param allTables all the tables of the keyspace
-   * @param selectOverrides the select statement to use instead of {@code select * from <table>}, by table name
+   * <ul>
+   * <li>Without a table include list and without select overrides there are no rules, and vtgate
+   * streams all the tables.</li>
+   * <li>With a table include list there is one rule for each of its tables, with the select
+   * override of the table if there is one.</li>
+   * <li>With select overrides only, there is one rule for each override, followed by a rule that
+   * matches all the tables. The other tables are then streamed as they are without a filter,
+   * including the tables that are created after the VStream has started.</li>
+   * </ul>
+   *
+   * @param allTables supplies all the tables of the keyspace; not used without a table include
+   *            list and without select overrides
+   * @return the filter, without rules if the VStream needs no filter
+   * @throws DebeziumException if a select override is for a table that is not in the keyspace, or
+   *             if the tables of the keyspace are not known while there are select overrides
    */
-  Binlogdata.Filter.Builder buildFilter(List<String> allTables, Map<String, String> selectOverrides) {
+  Binlogdata.Filter.Builder buildFilter(Supplier<List<String>> allTables) {
     Binlogdata.Filter.Builder filterBuilder = Binlogdata.Filter.newBuilder();
-    List<String> tables = Strings.isNullOrEmpty(config.tableIncludeList())
-            ? allTables
-            : VitessConnector.getIncludedTables(config, allTables);
+    Map<String, String> selectOverrides = getSnapshotSelectOverrides();
+    boolean hasIncludeList = !Strings.isNullOrEmpty(config.tableIncludeList());
+    if (selectOverrides.isEmpty() && !hasIncludeList) {
+      return filterBuilder;
+    }
+
+    List<String> existingTables = allTables.get();
+    if (!selectOverrides.isEmpty()) {
+      // Debezium documents the property as one that only affects the snapshot
+      LOGGER.warn("snapshot.select.statement.overrides is set for tables {}. The statements are used as VStream filters, "
+              + "so they filter the changes that are streamed as well as the rows that are copied.", selectOverrides.keySet());
+      checkSelectOverrides(selectOverrides, existingTables);
+    }
+
+    if (!hasIncludeList) {
+      selectOverrides.forEach((table, sql) -> {
+        LOGGER.info("Using the snapshot select statement override for table {}: {}", table, sql);
+        filterBuilder.addRules(Binlogdata.Rule.newBuilder().setMatch(table).setFilter(sql).build());
+      });
+      // The overrides come first: the first rule that matches a table is the one that is used
+      LOGGER.info("Add vstream table filtering: {}", MATCH_ALL_TABLES);
+      filterBuilder.addRules(Binlogdata.Rule.newBuilder().setMatch(MATCH_ALL_TABLES).build());
+      return filterBuilder;
+    }
+
+    List<String> tables = VitessConnector.getIncludedTables(config, existingTables);
     for (String table : tables) {
       String sql = selectOverrides.get(table);
       if (sql == null) {
@@ -400,23 +438,152 @@ public class VitessReplicationConnection implements ReplicationConnection {
   }
 
   /**
+   * Reject select overrides that would not be applied to the table that they are meant for.
+   *
+   * <p>
+   * A rule only matches a table with exactly the same name. VStream rejects a rule for a table that
+   * does not exist only when it copies, and with a table include list such an override gets no rule
+   * at all. In both cases a table that was meant by a misspelled override can be captured without
+   * its filter: through the rule that matches all the tables, or because the table include list
+   * matches without regard to case.
+   */
+  private void checkSelectOverrides(Map<String, String> selectOverrides, List<String> existingTables) {
+    if (existingTables.isEmpty()) {
+      // The lookup of the tables returns an empty list when its query fails. Without rules no
+      // filter is sent, and the tables would be streamed without their select overrides.
+      // The lookup also fails during an outage of vtgate or of the tablets, which the connector
+      // recovers from by retrying. The cause makes the error handler retry this failure as well.
+      String message = String.format(
+              "No tables were found in keyspace %s, so the snapshot select statement overrides for tables %s cannot be applied. "
+                      + "Check that the keyspace has tables and that the connector can list them.",
+              config.getKeyspace(), selectOverrides.keySet());
+      throw new DebeziumException(message, Status.UNAVAILABLE.withDescription(message).asRuntimeException());
+    }
+    List<String> missingTables = selectOverrides.keySet().stream()
+            .filter(table -> !existingTables.contains(table))
+            .collect(Collectors.toList());
+    if (!missingTables.isEmpty()) {
+      throw new DebeziumException(String.format(
+              "The snapshot select statement overrides are for tables that are not in keyspace %s: %s. "
+                      + "Table names are case sensitive. Fix or remove these overrides.",
+              config.getKeyspace(), missingTables));
+    }
+    selectOverrides.forEach(this::checkSelectOverrideStatement);
+  }
+
+  /**
+   * The table that a select statement reads from, with a dot after it if that table is qualified.
+   * A {@code from} directly after a backtick is the end of a quoted column that is named from.
+   */
+  private static final Pattern SELECT_FROM = Pattern.compile("(?<!`)\\bfrom(?:\\s*(`(?:[^`]|``)+`)|\\s+([^\\s`.,;()]+))(\\s*\\.)?", Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Reject a select override that does not read from its own table.
+   *
+   * <p>
+   * VStream does not report every statement that it cannot use when the stream starts. While it
+   * copies, vtgate retries the failure by itself and goes on without copying that table and the
+   * tables after it, and the failure only arrives at the first change to the table. A table with
+   * its keyspace is the way the Debezium documentation writes these statements, and VStream does
+   * not accept it, so that mistake and a statement for another table are caught here. The other
+   * things that VStream does not accept, in the {@code WHERE} clause, need a SQL parser to check.
+   */
+  private void checkSelectOverrideStatement(String table, String statement) {
+    Matcher from = SELECT_FROM.matcher(statement);
+    if (!from.find()) {
+      // A misspelled FROM, for example, which VStream cannot parse
+      throw new DebeziumException(String.format(
+              "The snapshot select statement override for table %s has no FROM. It has to select from %s: %s",
+              table, table, statement));
+    }
+    String name = from.group(2);
+    if (name == null) {
+      String quoted = from.group(1);
+      name = quoted.substring(1, quoted.length() - 1).replace("``", "`");
+    }
+    if (from.group(3) != null) {
+      throw new DebeziumException(String.format(
+              "The snapshot select statement override for table %s selects from a table with a keyspace or database, "
+                      + "which VStream does not support. Select from %s without the keyspace: %s",
+              table, table, statement));
+    }
+    if (!name.equals(table)) {
+      throw new DebeziumException(String.format(
+              "The snapshot select statement override for table %s selects from table %s. "
+                      + "It has to select from %s, and table names are case sensitive: %s",
+              table, name, table, statement));
+    }
+  }
+
+  /**
    * Get the statements of {@code snapshot.select.statement.overrides} by table name. The statement
    * is sent as the VStream filter of the table, so it applies to the rows that are copied as well
    * as to the changes that are streamed, and it has to be a statement that VStream filters support.
+   *
+   * @throws DebeziumException if a select override is for a table in another keyspace than the one
+   *             of the connector, which also is what a misspelled keyspace looks like, or if the
+   *             list of overrides and the statement properties do not match
    */
   Map<String, String> getSnapshotSelectOverrides() {
+    checkSelectOverrideProperties();
     Map<String, String> selectOverrides = new LinkedHashMap<>();
     config.getSnapshotSelectOverridesByTable().forEach((dataCollectionId, statement) -> {
       TableId tableId = (TableId) dataCollectionId;
       String keyspace = tableId.schema() != null ? tableId.schema() : tableId.catalog();
       if (keyspace != null && !keyspace.equals(config.getKeyspace())) {
-        LOGGER.warn("Ignoring the snapshot select statement override for table {} because it is not in keyspace {}",
-                tableId, config.getKeyspace());
-        return;
+        // Ignoring it would leave the table that was meant captured without its filter
+        throw new DebeziumException(String.format(
+                "The snapshot select statement override for table %s is not for keyspace %s, the keyspace of this connector. "
+                        + "Keyspace names are case sensitive. Fix or remove this override.",
+                tableId, config.getKeyspace()));
       }
-      selectOverrides.put(tableId.table(), statement);
+      if (selectOverrides.put(tableId.table(), statement) != null) {
+        throw new DebeziumException(String.format(
+                "There is more than one snapshot select statement override for table %s of keyspace %s, with and without the keyspace. "
+                        + "Keep one of them.",
+                tableId.table(), config.getKeyspace()));
+      }
     });
     return selectOverrides;
+  }
+
+  /**
+   * Reject a list of select overrides that does not match the statement properties.
+   *
+   * <p>
+   * Debezium ignores a table of the list that has no statement property under exactly the same
+   * name, with only a warning, and ignores a statement property for a table that is not in the
+   * list. A misspelled name on either side would then leave the table captured without its filter.
+   */
+  private void checkSelectOverrideProperties() {
+    String listProperty = RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE.name();
+    String statementPrefix = listProperty + ".";
+    List<String> configured = config.getConfig().getTrimmedStrings(RelationalDatabaseConnectorConfig.SNAPSHOT_SELECT_STATEMENT_OVERRIDES_BY_TABLE, ",");
+    // An empty property and a stray comma leave blank entries, which Debezium skips
+    List<String> listed = configured == null ? List.of()
+            : configured.stream().filter(table -> !table.isEmpty()).collect(Collectors.toList());
+
+    List<String> withoutStatement = listed.stream()
+            .filter(table -> Strings.isNullOrBlank(config.getConfig().getString(statementPrefix + table)))
+            .map(table -> statementPrefix + table)
+            .collect(Collectors.toList());
+    if (!withoutStatement.isEmpty()) {
+      throw new DebeziumException(String.format(
+              "%s lists tables that have no statement. Set these properties, with exactly these names, or remove the tables from the list: %s",
+              listProperty, withoutStatement));
+    }
+
+    List<String> notListed = config.getConfig().asMap().keySet().stream()
+            .filter(property -> property.startsWith(statementPrefix))
+            .filter(property -> !listed.contains(property.substring(statementPrefix.length())))
+            .sorted()
+            .collect(Collectors.toList());
+    if (!notListed.isEmpty()) {
+      throw new DebeziumException(String.format(
+              "These snapshot select statement overrides are for tables that are not in %s, so they would be ignored. "
+                      + "Add the tables to the list, with exactly the same names, or remove the properties: %s",
+              listProperty, notListed));
+    }
   }
 
   private int getHeartbeatSeconds() {
