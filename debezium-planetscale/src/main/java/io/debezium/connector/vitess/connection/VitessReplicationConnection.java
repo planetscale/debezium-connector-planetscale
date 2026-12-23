@@ -440,8 +440,11 @@ public class VitessReplicationConnection implements ReplicationConnection {
     selectOverrides.forEach(this::checkSelectOverrideStatement);
   }
 
-  /** The table that a select statement reads from, with a dot after it if that table is qualified. */
-  private static final Pattern SELECT_FROM = Pattern.compile("\\bfrom(?:\\s*(`(?:[^`]|``)+`)|\\s+([^\\s`.,;()]+))(\\s*\\.)?", Pattern.CASE_INSENSITIVE);
+  /**
+   * The table that a select statement reads from, with a dot after it if that table is qualified.
+   * A {@code from} directly after a backtick is the end of a quoted column that is named from.
+   */
+  private static final Pattern SELECT_FROM = Pattern.compile("(?<!`)\\bfrom(?:\\s*(`(?:[^`]|``)+`)|\\s+([^\\s`.,;()]+))(\\s*\\.)?", Pattern.CASE_INSENSITIVE);
 
   /**
    * Reject a select override that does not read from its own table.
