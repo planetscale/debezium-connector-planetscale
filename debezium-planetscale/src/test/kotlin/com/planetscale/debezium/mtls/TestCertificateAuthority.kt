@@ -49,8 +49,12 @@ object TestCertificateAuthority {
     }
   }
 
-  /** Generate all mTLS artifacts in a new temporary directory. */
-  fun generate(): CertBundle {
+  /**
+   * Generate all mTLS artifacts in a new temporary directory.
+   *
+   * @param serverNames extra DNS names that the server certificate is valid for, next to `localhost`
+   */
+  fun generate(serverNames: List<String> = emptyList()): CertBundle {
     val dir = Files.createTempDirectory("mtls-test-")
     val caP12 = dir.resolve("ca.p12")
     val caPem = dir.resolve("ca.pem")
@@ -102,7 +106,7 @@ object TestCertificateAuthority {
       "-gencert", "-alias", "ca",
       "-keystore", caP12.str(), "-storepass", PASSWORD,
       "-infile", serverCsr.str(), "-outfile", serverSignedPem.str(),
-      "-ext", "san=dns:localhost,ip:127.0.0.1",
+      "-ext", (listOf("dns:localhost", "ip:127.0.0.1") + serverNames.map { "dns:$it" }).joinToString(",", prefix = "san="),
       "-rfc", "-validity", VALIDITY,
     )
 
