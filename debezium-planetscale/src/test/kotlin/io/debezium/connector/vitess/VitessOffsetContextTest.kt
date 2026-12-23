@@ -36,6 +36,8 @@ internal class VitessOffsetContextTest {
   fun `snapshot completion is not stored without a snapshot`() {
     assertFalse(offsetContext.isSnapshotRunning)
     assertFalse(offsetContext.isSnapshotCompleted)
+    // the offset of another snapshot mode is not one of a snapshot that was interrupted
+    assertFalse(offsetContext.isSnapshotInterrupted)
     assertFalse(offsetContext.offset.containsKey(VitessOffsetContext.SNAPSHOT_COMPLETED_KEY))
   }
 
@@ -59,9 +61,16 @@ internal class VitessOffsetContextTest {
   fun `snapshot completion is loaded from the offset`() {
     val completed = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to true))
     assertTrue(completed.isSnapshotCompleted)
+    assertFalse(completed.isSnapshotInterrupted)
     assertFalse(completed.isSnapshotRunning)
 
     val notCompleted = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to false))
     assertFalse(notCompleted.isSnapshotCompleted)
+    assertTrue(notCompleted.isSnapshotInterrupted)
+
+    // an offset that went through a converter that stores strings
+    val asString = load(mapOf(SourceInfo.VGTID_KEY to vgtidJson, VitessOffsetContext.SNAPSHOT_COMPLETED_KEY to "false"))
+    assertFalse(asString.isSnapshotCompleted)
+    assertTrue(asString.isSnapshotInterrupted)
   }
 }

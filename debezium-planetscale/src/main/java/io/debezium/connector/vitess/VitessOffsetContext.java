@@ -41,6 +41,7 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
     private final TransactionContext transactionContext;
     private boolean snapshotRunning;
     private boolean snapshotCompleted;
+    private boolean snapshotInterrupted;
 
     public VitessOffsetContext(
                                VitessConnectorConfig connectorConfig,
@@ -138,6 +139,14 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
         return snapshotCompleted;
     }
 
+    /**
+     * Whether this offset was stored while the snapshot of a connector that only takes a snapshot
+     * was still running: the snapshot was started, and stopped before it had completed.
+     */
+    public boolean isSnapshotInterrupted() {
+        return snapshotInterrupted;
+    }
+
     @Override
     public void markSnapshotRecord(SnapshotRecord record) {
         sourceInfo.setSnapshot(record);
@@ -209,6 +218,8 @@ public class VitessOffsetContext extends CommonOffsetContext<SourceInfo> {
                     transactionContext);
             Object snapshotCompleted = offset.get(SNAPSHOT_COMPLETED_KEY);
             offsetContext.snapshotCompleted = Boolean.TRUE.equals(snapshotCompleted) || "true".equals(snapshotCompleted);
+            // The key is only stored by a connector that only takes a snapshot
+            offsetContext.snapshotInterrupted = snapshotCompleted != null && !offsetContext.snapshotCompleted;
             return offsetContext;
         }
     }

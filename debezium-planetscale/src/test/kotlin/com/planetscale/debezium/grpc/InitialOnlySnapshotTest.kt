@@ -87,6 +87,8 @@ class InitialOnlySnapshotTest {
   private fun stream(snapshotMode: String, done: (List<ReplicationMessage>) -> Boolean): Pair<Throwable?, List<ReplicationMessage>> {
     val rawConfig = rawConfig(snapshotMode)
     val config = VitessConnectorConfig(rawConfig)
+    // The cast is unchecked because create() returns a strategy for any type of data collection. The
+    // default strategy names the topics of tables, as TableId, which is what the schema asks for.
     @Suppress("UNCHECKED_CAST")
     val schema = VitessDatabaseSchema(
       config,
